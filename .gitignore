@@ -1,4 +1,11 @@
-# Logs
+# Dependencies & build outputs
+node_modules
+dist
+dist-ssr
+target
+gen/schemas
+
+# Logs & local files
 logs
 *.log
 npm-debug.log*
@@ -6,15 +13,13 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
 *.local
 
-# Editor directories and files
+# Editor & OS files
 .vscode/*
 !.vscode/extensions.json
+app/.vscode/*
+!app/.vscode/extensions.json
 .idea
 .DS_Store
 *.suo

@@ -2,6 +2,8 @@
 
 Lector y editor Markdown multiplataforma, liviano y sin distracciones, construido con **Tauri v2**, **TypeScript**, **Milkdown (GFM)**, **Marked + Highlight.js** y **CodeMirror 6**.
 
+El código fuente de la aplicación se encuentra en [`./app`](./app).
+
 ## Características principales
 
 - **Tres modos combinados**:
@@ -19,6 +21,7 @@ Lector y editor Markdown multiplataforma, liviano y sin distracciones, construid
 ## Desarrollo
 
 ```bash
+cd app
 npm install
 npm run tauri dev
 ```
@@ -26,8 +29,15 @@ npm run tauri dev
 ## Pruebas y compilación
 
 ```bash
+cd app
 npm test
 npm run build
 cd src-tauri && cargo test
+```
+
+Para generar el instalador / binario nativo:
+
+```bash
+cd app
 npm run tauri build
 ```

@@ -228,5 +228,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ needs.prepare-release.outputs.tag }}"
-          gh release upload "$TAG" arch-assets/*.pkg.tar.zst --clobber
-          gh release edit "$TAG" --draft=false
+          gh release upload "$TAG" arch-assets/*.pkg.tar.zst -R "${{ github.repository }}" --clobber
+          gh release edit "$TAG" -R "${{ github.repository }}" --draft=false

@@ -38,7 +38,8 @@ export interface AppSettings {
   theme: ThemeMode;
   fontFamily: FontFamily;
   fontSize: number;
-  wideWidth: boolean;
+  docWidth: number;
+  glassOpacity: number;
   sidebarOpen: boolean;
   sidebarTab: SidebarTab;
   zenMode: boolean;

@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve tag and version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft GitHub Release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            RELEASE_ID=$(gh release view "$TAG" --json databaseId --jq '.databaseId')
+          else
+            gh release create "$TAG" \
+              --title "Markleaf $TAG" \
+              --notes "Binarios e instaladores multiplataforma de Markleaf $TAG (Windows, macOS, Debian/Ubuntu, Fedora, AppImage y Arch Linux)." \
+              --draft
+            RELEASE_ID=$(gh release view "$TAG" --json databaseId --jq '.databaseId')
+          fi
+          echo "id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+
+  build-tauri:
+    needs: prepare-release
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: ''
+            args: '--bundles deb,rpm,appimage'
+          - platform: windows-latest
+            target: ''
+            args: ''
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            args: '--target x86_64-apple-darwin'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install Linux Tauri dependencies (Debian/Fedora/AppImage)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Install frontend dependencies and verify tests
+        working-directory: app
+        run: |
+          npm ci
+          npm test
+
+      - name: Build and upload Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        with:
+          projectPath: app
+          releaseId: ${{ needs.prepare-release.outputs.release_id }}
+          tagName: ${{ needs.prepare-release.outputs.tag }}
+          releaseDraft: true
+          args: ${{ matrix.args }}
+
+  build-arch:
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git nodejs npm rustup \
+            webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg openssl pkgconf desktop-file-utils
+          rustup default stable
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build frontend and Rust release binary
+        working-directory: app
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cd src-tauri
+          cargo test
+          cargo build --release
+
+      - name: Package Arch Linux (.pkg.tar.zst)
+        id: pkg
+        run: |
+          VERSION="${{ needs.prepare-release.outputs.version }}"
+          PKGVER="${VERSION//-/.}"
+          WORK=/tmp/arch-pkg
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+
+          cp "app/src-tauri/target/release/markleaf" "$WORK/markleaf"
+          cp "app/src-tauri/icons/32x32.png" "$WORK/icon-32.png"
+          cp "app/src-tauri/icons/64x64.png" "$WORK/icon-64.png"
+          cp "app/src-tauri/icons/128x128.png" "$WORK/icon-128.png"
+          cp "app/src-tauri/icons/128x128@2x.png" "$WORK/icon-256.png"
+          cp "app/src-tauri/icons/icon.png" "$WORK/icon-512.png"
+
+          printf '%s\n' \
+            '[Desktop Entry]' \
+            'Name=Markleaf' \
+            'Comment=Lector y editor Markdown multiplataforma y liviano' \
+            'Exec=markleaf %F' \
+            'Icon=markleaf' \
+            'Type=Application' \
+            'Categories=Office;Utility;TextEditor;' \
+            'MimeType=text/markdown;text/x-markdown;text/plain;' \
+            'Terminal=false' > "$WORK/markleaf.desktop"
+
+          printf '%s\n' \
+            'pkgname=markleaf' \
+            "pkgver=${PKGVER}" \
+            'pkgrel=1' \
+            'pkgdesc="Lector y editor Markdown multiplataforma y liviano"' \
+            "arch=('x86_64')" \
+            "license=('MIT')" \
+            "depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator')" \
+            "source=('markleaf' 'markleaf.desktop' 'icon-32.png' 'icon-64.png' 'icon-128.png' 'icon-256.png' 'icon-512.png')" \
+            "sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')" \
+            '' \
+            'package() {' \
+            '  install -Dm755 "$srcdir/markleaf" "$pkgdir/usr/bin/markleaf"' \
+            '  install -Dm644 "$srcdir/markleaf.desktop" "$pkgdir/usr/share/applications/markleaf.desktop"' \
+            '  install -Dm644 "$srcdir/icon-32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/markleaf.png"' \
+            '  install -Dm644 "$srcdir/icon-64.png" "$pkgdir/usr/share/icons/hicolor/64x64/apps/markleaf.png"' \
+            '  install -Dm644 "$srcdir/icon-128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/markleaf.png"' \
+            '  install -Dm644 "$srcdir/icon-256.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/markleaf.png"' \
+            '  install -Dm644 "$srcdir/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/markleaf.png"' \
+            '}' > "$WORK/PKGBUILD"
+
+          useradd -m builder || true
+          chown -R builder:builder "$WORK"
+          su - builder -c "cd '$WORK' && makepkg -f --noconfirm"
+
+          mkdir -p dist-arch
+          cp "$WORK"/*.pkg.tar.zst dist-arch/
+          ls -la dist-arch/
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-linux-pkg
+          path: dist-arch/*.pkg.tar.zst
+
+  publish-release:
+    needs: [prepare-release, build-tauri, build-arch]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Arch Linux package
+        uses: actions/download-artifact@v4
+        with:
+          name: arch-linux-pkg
+          path: arch-assets
+
+      - name: Attach Arch package and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.prepare-release.outputs.tag }}"
+          gh release upload "$TAG" arch-assets/*.pkg.tar.zst --clobber
+          gh release edit "$TAG" --draft=false

@@ -11,23 +11,22 @@ body {
   height: 100%;
   width: 100%;
   overflow: hidden;
-  background: transparent;
+  background: transparent !important;
+  background-color: transparent !important;
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
 .app-shell {
-  display: grid;
-  grid-template-rows: 42px auto 1fr 28px;
-  height: 100%;
-  width: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
   background: var(--bg-app);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   overflow: hidden;
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
 }
 
 :root.is-maximized .app-shell {
@@ -60,6 +59,7 @@ body {
 
 /* Titlebar + Tabs */
 .titlebar {
+  flex: 0 0 42px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -68,6 +68,15 @@ body {
   border-bottom: 1px solid var(--border-subtle);
   user-select: none;
   min-width: 0;
+}
+
+.brand-mark {
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  pointer-events: none;
 }
 
 .titlebar-actions,
@@ -259,6 +268,7 @@ body {
 
 /* Format toolbar (shown in Live mode) */
 .format-bar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -301,6 +311,7 @@ body {
 
 /* Workspace */
 .workspace {
+  flex: 1 1 0%;
   display: flex;
   min-height: 0;
   min-width: 0;
@@ -467,6 +478,7 @@ body {
 
 /* Statusbar */
 .statusbar {
+  flex: 0 0 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;

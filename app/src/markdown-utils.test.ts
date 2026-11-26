@@ -84,6 +84,10 @@ describe('renderMarkdownToHtml & safeSetHTML', () => {
     expect(html).toContain('<table>');
     expect(html).toContain('task-list-item-checkbox');
     expect(html).toContain('language-js');
+
+    const escapedAlert = renderMarkdownToHtml('> \\[!TIP] Consejo rápido.');
+    expect(escapedAlert).toContain('markdown-alert-tip');
+    expect(escapedAlert).toContain('Consejo rápido.');
   });
 
   it('strips dangerous scripts, event handlers, and javascript: links', async () => {

@@ -1,11 +1,8 @@
-import '@milkdown/kit/prose/view/style/prosemirror.css';
-import '@milkdown/kit/prose/tables/style/tables.css';
-import '@milkdown/kit/prose/gapcursor/style/gapcursor.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/markdown.css';
 
-import { LiveEditor, type FormatAction } from './live-editor';
+import type { FormatAction, LiveEditor } from './live-editor';
 import { computeStats, extractHeadings } from './markdown-utils';
 import { ReaderView } from './reader-view';
 import type { SourceEditor } from './source-editor';
@@ -20,12 +17,15 @@ import {
   pickMarkdownFiles,
   pickSavePath,
   readMarkdownFile,
+  setWindowGlass,
+  syncWindowMaximized,
   toggleMaximizeWindow,
   writeMarkdownFile,
 } from './tauri-bridge';
 import {
   applyTheme,
   applyTypography,
+  isGlassTheme,
   loadStoredTheme,
   loadStoredTypography,
   resolveEffectiveDark,
@@ -66,7 +66,8 @@ class MarkleafApp {
 
   private settings: AppSettings;
   private readerView: ReaderView;
-  private liveEditor: LiveEditor;
+  private liveEditor: LiveEditor | null = null;
+  private liveEditorPromise: Promise<LiveEditor> | null = null;
   private sourceEditor: SourceEditor | null = null;
   private sourceEditorPromise: Promise<SourceEditor> | null = null;
 
@@ -89,6 +90,11 @@ class MarkleafApp {
   private statusMode = document.getElementById('status-mode')!;
   private fontSizeRange = document.getElementById('font-size-range') as HTMLInputElement;
   private fontSizeValue = document.getElementById('font-size-value')!;
+  private widthRange = document.getElementById('width-range') as HTMLInputElement;
+  private widthValue = document.getElementById('width-value')!;
+  private opacitySection = document.getElementById('opacity-section')!;
+  private opacityRange = document.getElementById('opacity-range') as HTMLInputElement;
+  private opacityValue = document.getElementById('opacity-value')!;
 
   constructor() {
     const storedTheme = loadStoredTheme();
@@ -98,24 +104,25 @@ class MarkleafApp {
       theme: storedTheme,
       fontFamily: typo.fontFamily,
       fontSize: typo.fontSize,
-      wideWidth: typo.wideWidth,
+      docWidth: typo.docWidth,
+      glassOpacity: typo.glassOpacity,
       sidebarOpen: false,
       sidebarTab: 'files',
       zenMode: false,
     };
 
     applyTheme(this.settings.theme, false);
-    applyTypography(this.settings.fontFamily, this.settings.fontSize, this.settings.wideWidth, false);
+    applyTypography(
+      this.settings.fontFamily,
+      this.settings.fontSize,
+      this.settings.docWidth,
+      this.settings.glassOpacity,
+      false,
+    );
 
     this.readerView = new ReaderView({
       container: this.readerPane,
       onMarkdownChange: (next) => this.handleContentChange(next, 'reader'),
-    });
-
-    this.liveEditor = new LiveEditor({
-      container: this.livePane,
-      initialMarkdown: WELCOME_MARKDOWN,
-      onChange: (next) => this.handleContentChange(next, 'live'),
     });
 
     this.bindEvents();
@@ -123,6 +130,20 @@ class MarkleafApp {
       this.sourceEditor?.setDarkTheme(resolveEffectiveDark(this.settings.theme));
       this.syncAppearanceUI();
     });
+  }
+
+  private async ensureLiveEditor(initialMarkdown = ''): Promise<LiveEditor> {
+    if (this.liveEditor) return this.liveEditor;
+    this.liveEditorPromise ??= import('./live-editor').then(({ LiveEditor }) => {
+      const editor = new LiveEditor({
+        container: this.livePane,
+        initialMarkdown,
+        onChange: (next) => this.handleContentChange(next, 'live'),
+      });
+      this.liveEditor = editor;
+      return editor;
+    });
+    return this.liveEditorPromise;
   }
 
   private async ensureSourceEditor(): Promise<SourceEditor> {
@@ -142,6 +163,10 @@ class MarkleafApp {
   async start(): Promise<void> {
     this.syncAppearanceUI();
     this.syncSidebarUI();
+    void setWindowGlass(this.settings.theme);
+    void syncWindowMaximized((maximized) => {
+      document.documentElement.classList.toggle('is-maximized', maximized);
+    });
 
     const startup = await getCliStartup();
     if (startup.folder) {
@@ -166,7 +191,7 @@ class MarkleafApp {
       content: WELCOME_MARKDOWN,
       savedContent: WELCOME_MARKDOWN,
       dirty: false,
-      mode: 'live',
+      mode: 'reader',
       scrollTop: 0,
     };
     this.tabs.push(tab);
@@ -224,7 +249,8 @@ class MarkleafApp {
     if (tab.mode === 'reader') {
       await this.readerView.render(tab.content);
     } else if (tab.mode === 'live') {
-      await this.liveEditor.setMarkdown(tab.content);
+      const live = await this.ensureLiveEditor(tab.content);
+      await live.setMarkdown(tab.content);
     } else {
       const source = await this.ensureSourceEditor();
       source.setValue(tab.content);
@@ -235,7 +261,7 @@ class MarkleafApp {
     const tab = this.getActiveTab();
     if (!tab || tab.mode === mode) return;
 
-    if (tab.mode === 'live') {
+    if (tab.mode === 'live' && this.liveEditor) {
       tab.content = await this.liveEditor.getMarkdown();
     } else if (tab.mode === 'source' && this.sourceEditor) {
       tab.content = this.sourceEditor.getValue();
@@ -247,7 +273,8 @@ class MarkleafApp {
     this.updateStatusBar(tab);
 
     if (mode === 'live') {
-      await this.liveEditor.focus();
+      const live = await this.ensureLiveEditor(tab.content);
+      await live.focus();
     } else if (mode === 'source') {
       const source = await this.ensureSourceEditor();
       source.focus();
@@ -335,7 +362,7 @@ class MarkleafApp {
     const tab = this.getActiveTab();
     if (!tab) return;
 
-    if (tab.mode === 'live') {
+    if (tab.mode === 'live' && this.liveEditor) {
       tab.content = await this.liveEditor.getMarkdown();
     } else if (tab.mode === 'source' && this.sourceEditor) {
       tab.content = this.sourceEditor.getValue();
@@ -491,7 +518,7 @@ class MarkleafApp {
         if (current.mode === 'reader') {
           this.readerView.scrollToSlug(h.slug);
         } else if (current.mode === 'live') {
-          void this.liveEditor.scrollToSlug(h.slug);
+          void this.liveEditor?.scrollToSlug(h.slug);
         } else {
           this.sourceEditor?.scrollToLine(h.line);
         }
@@ -604,12 +631,23 @@ class MarkleafApp {
     for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-font-option]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.fontOption === this.settings.fontFamily));
     }
-    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-width-option]')) {
-      const isWide = btn.dataset.widthOption === 'wide';
-      btn.setAttribute('aria-pressed', String(isWide === this.settings.wideWidth));
-    }
     this.fontSizeRange.value = String(this.settings.fontSize);
     this.fontSizeValue.textContent = String(this.settings.fontSize);
+    this.widthRange.value = String(this.settings.docWidth);
+    this.widthValue.textContent = String(this.settings.docWidth);
+    this.opacitySection.hidden = !isGlassTheme(this.settings.theme);
+    this.opacityRange.value = String(this.settings.glassOpacity);
+    this.opacityValue.textContent = String(this.settings.glassOpacity);
+  }
+
+  private applyCurrentTypography(): void {
+    applyTypography(
+      this.settings.fontFamily,
+      this.settings.fontSize,
+      this.settings.docWidth,
+      this.settings.glassOpacity,
+      true,
+    );
   }
 
   private toggleZenMode(): void {
@@ -646,7 +684,7 @@ class MarkleafApp {
     for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-format]')) {
       btn.addEventListener('click', () => {
         const action = btn.dataset.format as FormatAction;
-        void this.liveEditor.runFormat(action);
+        void this.ensureLiveEditor(this.getActiveTab()?.content ?? '').then((live) => live.runFormat(action));
       });
     }
 
@@ -655,6 +693,7 @@ class MarkleafApp {
         const theme = btn.dataset.themeOption as ThemeMode;
         this.settings.theme = theme;
         applyTheme(theme, true);
+        void setWindowGlass(theme);
         this.sourceEditor?.setDarkTheme(resolveEffectiveDark(theme));
         this.syncAppearanceUI();
       });
@@ -663,31 +702,32 @@ class MarkleafApp {
     for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-font-option]')) {
       btn.addEventListener('click', () => {
         this.settings.fontFamily = btn.dataset.fontOption as FontFamily;
-        applyTypography(this.settings.fontFamily, this.settings.fontSize, this.settings.wideWidth, true);
-        this.syncAppearanceUI();
-      });
-    }
-
-    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-width-option]')) {
-      btn.addEventListener('click', () => {
-        this.settings.wideWidth = btn.dataset.widthOption === 'wide';
-        applyTypography(this.settings.fontFamily, this.settings.fontSize, this.settings.wideWidth, true);
+        this.applyCurrentTypography();
         this.syncAppearanceUI();
       });
     }
 
     this.fontSizeRange.addEventListener('input', () => {
       this.settings.fontSize = Number(this.fontSizeRange.value);
-      applyTypography(this.settings.fontFamily, this.settings.fontSize, this.settings.wideWidth, true);
+      this.applyCurrentTypography();
       this.fontSizeValue.textContent = String(this.settings.fontSize);
+    });
+
+    this.widthRange.addEventListener('input', () => {
+      this.settings.docWidth = Number(this.widthRange.value);
+      this.applyCurrentTypography();
+      this.widthValue.textContent = String(this.settings.docWidth);
+    });
+
+    this.opacityRange.addEventListener('input', () => {
+      this.settings.glassOpacity = Number(this.opacityRange.value);
+      this.applyCurrentTypography();
+      this.opacityValue.textContent = String(this.settings.glassOpacity);
     });
 
     // Window controls
     document.getElementById('win-min')!.addEventListener('click', () => void minimizeWindow());
-    document.getElementById('win-max')!.addEventListener('click', async () => {
-      await toggleMaximizeWindow();
-      document.documentElement.classList.toggle('is-maximized');
-    });
+    document.getElementById('win-max')!.addEventListener('click', () => void toggleMaximizeWindow());
     document.getElementById('win-close')!.addEventListener('click', () => void closeWindow());
 
     // Keyboard shortcuts

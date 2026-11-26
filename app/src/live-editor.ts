@@ -1,3 +1,7 @@
+import '@milkdown/kit/prose/view/style/prosemirror.css';
+import '@milkdown/kit/prose/tables/style/tables.css';
+import '@milkdown/kit/prose/gapcursor/style/gapcursor.css';
+
 import { Editor, editorViewCtx, editorViewOptionsCtx, rootCtx, defaultValueCtx } from '@milkdown/kit/core';
 import { cursor } from '@milkdown/kit/plugin/cursor';
 import { clipboard } from '@milkdown/kit/plugin/clipboard';
@@ -41,6 +45,13 @@ export interface LiveEditorOptions {
   onChange: (nextMarkdown: string) => void;
 }
 
+function normalizeAlerts(markdown: string): string {
+  return markdown.replace(
+    /^([ \t]*>[ \t]*)\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gm,
+    '$1[!$2]',
+  );
+}
+
 export class LiveEditor {
   private readonly container: HTMLElement;
   private editor: Editor | null = null;
@@ -69,9 +80,10 @@ export class LiveEditor {
 
         const listenerManager = ctx.get(listenerCtx);
         listenerManager.markdownUpdated((_ctx, markdown, prevMarkdown) => {
-          if (this.suppressChange || markdown === prevMarkdown) return;
-          this.currentValue = markdown;
-          onChange(markdown);
+          const normalized = normalizeAlerts(markdown);
+          if (this.suppressChange || normalized === normalizeAlerts(prevMarkdown)) return;
+          this.currentValue = normalized;
+          onChange(normalized);
         });
       })
       .use(commonmark)
@@ -103,7 +115,7 @@ export class LiveEditor {
   async getMarkdown(): Promise<string> {
     await this.readyPromise;
     if (!this.editor) return this.currentValue;
-    return this.editor.action(getMarkdown());
+    return normalizeAlerts(this.editor.action(getMarkdown()));
   }
 
   async focus(): Promise<void> {

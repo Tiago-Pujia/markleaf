@@ -59,7 +59,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="glass-light"]) {
+  :root:not([data-theme]) {
     --bg-app: #0d1117;
     --bg-chrome: #161b22;
     --bg-elevated: #1c2128;
@@ -137,10 +137,11 @@
   --alert-caution: #f85149;
 }
 
-[data-theme="glass-dark"] {
-  color-scheme: dark;
-  --bg-app: rgba(14, 18, 26, 0.74);
-  --bg-chrome: rgba(20, 25, 36, 0.62);
+:root[data-theme="glass-dark"] {
+  /* Keep root color-scheme light so WebKitGTK keeps viewport canvas alpha-transparent */
+  color-scheme: light;
+  --bg-app: rgba(14, 18, 26, var(--glass-alpha, 0.62));
+  --bg-chrome: rgba(20, 25, 36, var(--glass-chrome-alpha, 0.52));
   --bg-elevated: rgba(26, 32, 46, 0.92);
   --bg-hover: rgba(255, 255, 255, 0.08);
   --bg-active: rgba(110, 178, 255, 0.18);
@@ -153,7 +154,7 @@
   --text-secondary: #a8b2c1;
   --text-muted: #8490a3;
 
-  --border-subtle: rgba(255, 255, 255, 0.13);
+  --border-subtle: rgba(255, 255, 255, 0.14);
   --border-strong: rgba(255, 255, 255, 0.24);
   --accent: #6cb6ff;
   --accent-soft: rgba(108, 182, 255, 0.2);
@@ -176,10 +177,15 @@
   --alert-caution: #ff6b6b;
 }
 
+[data-theme="glass-dark"] .app-shell,
+[data-theme="glass-dark"] #appearance-popover {
+  color-scheme: dark;
+}
+
 [data-theme="glass-light"] {
   color-scheme: light;
-  --bg-app: rgba(249, 251, 254, 0.78);
-  --bg-chrome: rgba(238, 242, 248, 0.66);
+  --bg-app: rgba(249, 251, 254, var(--glass-alpha, 0.68));
+  --bg-chrome: rgba(238, 242, 248, var(--glass-chrome-alpha, 0.58));
   --bg-elevated: rgba(255, 255, 255, 0.94);
   --bg-hover: rgba(15, 23, 42, 0.07);
   --bg-active: rgba(9, 105, 218, 0.12);

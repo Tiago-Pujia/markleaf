@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { TreeNode } from './types';
+import type { ThemeMode, TreeNode } from './types';
 
 export interface CliStartup {
   files: string[];
@@ -34,6 +34,11 @@ export async function getCliStartup(): Promise<CliStartup> {
     return { files: [], folder: null };
   }
   return invoke<CliStartup>('get_cli_startup');
+}
+
+export async function setWindowGlass(mode: ThemeMode): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>('set_window_glass', { mode });
 }
 
 export async function pickMarkdownFiles(): Promise<string[]> {
@@ -92,6 +97,15 @@ export async function toggleMaximizeWindow(): Promise<void> {
 export async function closeWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWindow().close();
+}
+
+export async function syncWindowMaximized(onChange: (maximized: boolean) => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const win = getCurrentWindow();
+  onChange(await win.isMaximized());
+  return win.onResized(async () => {
+    onChange(await win.isMaximized());
+  });
 }
 
 export async function onDragDropFiles(handler: (paths: string[]) => void): Promise<() => void> {

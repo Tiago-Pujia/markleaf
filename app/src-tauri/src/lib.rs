@@ -1,6 +1,11 @@
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::{window::Color, Manager};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use tauri::window::{Effect, EffectsBuilder};
+#[cfg(target_os = "macos")]
+use tauri::window::EffectState;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,17 +154,70 @@ fn get_cli_startup() -> CliStartup {
     CliStartup { files, folder }
 }
 
+#[tauri::command]
+fn set_window_glass(window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+    let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+
+    #[cfg(target_os = "windows")]
+    {
+        if mode == "glass-dark" || mode == "glass-light" {
+            let tint = if mode == "glass-dark" {
+                Color(14, 18, 26, 150)
+            } else {
+                Color(246, 248, 252, 165)
+            };
+            let _ = window.set_effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Acrylic)
+                    .color(tint)
+                    .build(),
+            );
+        } else {
+            let _ = window.set_effects(EffectsBuilder::new().clear_effects().build());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if mode == "glass-dark" || mode == "glass-light" {
+            let _ = window.set_effects(
+                EffectsBuilder::new()
+                    .effect(Effect::HudWindow)
+                    .state(EffectState::Active)
+                    .build(),
+            );
+        } else {
+            let _ = window.set_effects(EffectsBuilder::new().clear_effects().build());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    let _ = &mode;
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+                if let Some(icon) = app.default_window_icon() {
+                    let _ = window.set_icon(icon.clone());
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_markdown_file,
             write_markdown_file,
             create_markdown_file,
             list_folder_tree,
-            get_cli_startup
+            get_cli_startup,
+            set_window_glass
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

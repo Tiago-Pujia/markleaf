@@ -4,11 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script>
       try {
         var t = localStorage.getItem('markleaf-theme');
         var s = localStorage.getItem('color-scheme');
-        if (s === 'light' || s === 'dark') {
+        if (t === 'glass-dark' || t === 'glass-light' || t === 'light') {
+          document.querySelector('meta[name="color-scheme"]').content = 'light';
+        } else if (s === 'light' || s === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = s;
         }
         if (t && t !== 'system') {
@@ -21,6 +24,15 @@
       } catch (e) {}
     </script>
     <title>Markleaf</title>
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      [hidden], [popover]:not(:popover-open) { display: none; }
+      .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+      .titlebar { flex: 0 0 42px; display: flex; align-items: center; gap: 8px; padding-inline: 10px 6px; }
+      .brand-mark { width: 18px; height: 18px; flex-shrink: 0; display: block; border-radius: 4px; }
+      .icon-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; padding: 0; }
+      .icon-btn svg { width: 16px; height: 16px; }
+    </style>
     <script type="module" src="/src/main.ts"></script>
   </head>
 
@@ -28,6 +40,13 @@
     <div class="app-shell">
       <header class="titlebar" data-tauri-drag-region>
         <div class="titlebar-actions">
+          <svg class="brand-mark" width="18" height="18" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <rect x="6" y="6" width="116" height="116" rx="26" fill="#0f172a" stroke="rgba(255,255,255,0.22)" stroke-width="4" />
+            <path d="M36 24h36l20 20v54a8 8 0 0 1-8 8H36a8 8 0 0 1-8-8V32a8 8 0 0 1 8-8z" fill="#ecf2f9" />
+            <path d="M72 24v16a4 4 0 0 0 4 4h16z" fill="#b6cee8" />
+            <path d="M40 82V54l12 15 12-15v28" stroke="#0969da" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M82 54v26m-9-9 9 9 9-9" stroke="#3898ff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
           <button
             type="button"
             class="icon-btn"
@@ -93,8 +112,8 @@
 
         <div class="titlebar-right">
           <div class="mode-switch" role="group" aria-label="Modo de visualización">
-            <button type="button" class="mode-btn" data-mode="reader" aria-pressed="false" title="Modo Lectura (Ctrl+1)">Lectura</button>
-            <button type="button" class="mode-btn" data-mode="live" aria-pressed="true" title="Editor en vivo estilo MarkText (Ctrl+2)">Editor</button>
+            <button type="button" class="mode-btn" data-mode="reader" aria-pressed="true" title="Modo Lectura (Ctrl+1)">Lectura</button>
+            <button type="button" class="mode-btn" data-mode="live" aria-pressed="false" title="Editor en vivo estilo MarkText (Ctrl+2)">Editor</button>
             <button type="button" class="mode-btn" data-mode="source" aria-pressed="false" title="Código Fuente Markdown (Ctrl+3)">Fuente</button>
           </div>
 
@@ -175,8 +194,8 @@
         </aside>
 
         <main class="stage">
-          <div class="stage-pane scroller" id="reader-view" hidden></div>
-          <div class="stage-pane scroller" id="live-view"></div>
+          <div class="stage-pane scroller" id="reader-view"></div>
+          <div class="stage-pane scroller" id="live-view" hidden></div>
           <div class="stage-pane source-pane" id="source-view" hidden></div>
         </main>
       </div>
@@ -188,7 +207,7 @@
         </div>
         <div class="status-right">
           <span id="status-stats">0 palabras · 0 min lectura</span>
-          <span id="status-mode">Editor en vivo</span>
+          <span id="status-mode">Lectura (GitHub)</span>
         </div>
       </footer>
     </div>
@@ -222,10 +241,16 @@
       </div>
 
       <div class="popover-section">
-        <span class="popover-label">Ancho de lectura</span>
-        <div class="theme-grid">
-          <button type="button" class="chip-btn" data-width-option="normal" aria-pressed="true">Cómodo (760px)</button>
-          <button type="button" class="chip-btn" data-width-option="wide" aria-pressed="false">Ancho (980px)</button>
+        <label class="popover-label" for="width-range">Ancho de lectura (<span id="width-value">760</span> px)</label>
+        <div class="range-row">
+          <input type="range" id="width-range" min="580" max="1280" step="20" value="760" />
+        </div>
+      </div>
+
+      <div class="popover-section" id="opacity-section" hidden>
+        <label class="popover-label" for="opacity-range">Opacidad (<span id="opacity-value">62</span>%)</label>
+        <div class="range-row">
+          <input type="range" id="opacity-range" min="35" max="95" step="1" value="62" />
         </div>
       </div>
     </div>

@@ -180,7 +180,7 @@ export function renderMarkdownToHtml(markdown: string): string {
       blockquote(this, { tokens }: Tokens.Blockquote): string {
         const first = tokens[0];
         if (first && first.type === 'paragraph') {
-          const alertMatch = first.text.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n([\s\S]*))?$/);
+          const alertMatch = first.text.match(/^\\?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[\s\r\n]+([\s\S]*))?$/);
           if (alertMatch) {
             const kind = alertMatch[1];
             const meta = ALERT_LABELS[kind];

@@ -2,7 +2,7 @@
 
 Lector y editor Markdown multiplataforma, liviano y sin distracciones, construido con **Tauri v2**, **TypeScript**, **Milkdown (GFM)**, **Marked + Highlight.js** y **CodeMirror 6**.
 
-El código fuente de la aplicación se encuentra en [`./app`](./app).
+El código fuente de la aplicación vive en [`./app`](./app) y la documentación del proyecto en [`./docs`](./docs/README.md).
 
 ## Características principales
 

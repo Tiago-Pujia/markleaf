@@ -1,0 +1,11 @@
+# Changelog
+
+Una línea por cambio relevante, ordenado por fecha.
+
+## 2026-11-26
+
+- **Inicio rápido en Modo Lectura, transparencia `glass-dark` real y paquete `.deb`:** cambiada apertura inicial a **Lectura** con carga diferida de `LiveEditor` (`@milkdown/kit` + CSS de ProseMirror, bajando el chunk inicial a ~254 kB / ~82 kB gzip), corregida la especificidad CSS de `@media (prefers-color-scheme: dark)` en `tokens.css` (`:root:not([data-theme])`) que bloqueaba la transparencia en `glass-dark`, añadidos estilos críticos inline en `index.html` para evitar el destello del icono al abrir y compilado `Markleaf_0.1.0_amd64.deb` (3.19 MiB).
+- **Transparencia, layout en modo Lectura, icono y Release CI multiplataforma:** corregida la transparencia en `glass-dark` sobre WebKitGTK/Wayland (`WEBKIT_DISABLE_DMABUF_RENDERER=1`, `color-scheme: light` en `:root` con `color-scheme: dark` en `.app-shell` y `set_window_glass`), reemplazada la grilla principal por Flexbox para evitar que `.statusbar` suba al ocultar `.format-bar`, corregida la detección de GitHub Alerts tras edición en Milkdown, añadido slider de ancho de lectura (`580–1280 px`) y opacidad (`35–95%`), generado icono propio de Markleaf y configurado `.github/workflows/release.yml` para Windows, macOS, Debian, Fedora, AppImage y Arch Linux.
+- **Documentación canónica en `/docs` (`DOCS-INIT-001`):** creada la estructura documental en `/docs` (`README.md`, `AGENTS.md`, `GIT_WORKFLOW.md`, `PRODUCT_MASTER.md`, `ARCHITECTURE.md`, `STATUS.md`, `TASKS.md`, `ROADMAP.md`, `CHANGELOG.md`, `adr/`, `ops/` y `reference/`).
+- **Reorganización del proyecto en `./app` (`REPO-CLEAN-001`):** movido todo el código fuente, configuración y dependencias de la aplicación a `./app`, eliminados SVG sin uso de plantilla, actualizado `.gitignore`/`README.md` y dejada la raíz mínima (commit `7a6fce9`).
+- **Implementación inicial de Markleaf (`CORE-MVP-001`):** creada aplicación Tauri v2 + TypeScript Vanilla con modos combinados (Lectura estilo GitHub con alertas y sanitización, Editor en vivo con `@milkdown/kit` y Fuente con CodeMirror 6 bajo demanda), temas `system`/`light`/`dark`/`glass-dark`/`glass-light`, pestañas múltiples, panel lateral opcional (**Archivos** y **Esquema**), Modo Zen y comandos Rust nativos (commit `83fb734`).

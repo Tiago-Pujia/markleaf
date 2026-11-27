@@ -2,6 +2,10 @@
 
 Una línea por cambio relevante, ordenado por fecha.
 
+## 2026-11-27
+
+- **Fix arranque en Linux (`v0.1.1`, Arch package + WebKitGTK 2.54.3):** corregido el job `build-arch` en [`.github/workflows/release.yml`](../.github/workflows/release.yml) para compilar con `npx tauri build --no-bundle` (habilitando `tauri/custom-protocol` y embebiendo `app/dist` en lugar de apuntar a `http://localhost:1420`) y eliminada la variable forzada `WEBKIT_DISABLE_DMABUF_RENDERER=1` en [`app/src-tauri/src/main.rs`](../app/src-tauri/src/main.rs) que volvía completamente invisible la ventana transparente con contenedores desplazables en WebKitGTK `2.54.3`.
+
 ## 2026-11-26
 
 - **Inicio rápido en Modo Lectura, transparencia `glass-dark` real y paquete `.deb`:** cambiada apertura inicial a **Lectura** con carga diferida de `LiveEditor` (`@milkdown/kit` + CSS de ProseMirror, bajando el chunk inicial a ~254 kB / ~82 kB gzip), corregida la especificidad CSS de `@media (prefers-color-scheme: dark)` en `tokens.css` (`:root:not([data-theme])`) que bloqueaba la transparencia en `glass-dark`, añadidos estilos críticos inline en `index.html` para evitar el destello del icono al abrir y compilado `Markleaf_0.1.0_amd64.deb` (3.19 MiB).

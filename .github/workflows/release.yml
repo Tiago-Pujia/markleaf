@@ -146,10 +146,8 @@ jobs:
         run: |
           npm ci
           npm test
-          npm run build
-          cd src-tauri
-          cargo test
-          cargo build --release
+          (cd src-tauri && cargo test)
+          npx tauri build --no-bundle
 
       - name: Package Arch Linux (.pkg.tar.zst)
         id: pkg

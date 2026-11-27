@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-11-26 · Rama actual: `main` (`7a6fce9`) · Fase: MVP base completado y documentado
+Actualizado: 2026-11-27 · Rama actual: `main` · Fase: Release `v0.1.1` (arranque Linux corregido)
 
 Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente en [TASKS](TASKS.md).
 
@@ -12,14 +12,14 @@ Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente 
   - **Editor en vivo (MarkText):** WYSIWYG sobre `@milkdown/kit` cargado bajo demanda (`import('./live-editor')`) con barra de formato rápido y normalización de alertas.
   - **Fuente:** CodeMirror 6 cargado bajo demanda (`import('./source-editor')`).
 - **Estética e interfaz:** 5 variantes de tema (`system`, `light`, `dark`, `glass-dark`, `glass-light`), corregida la especificidad CSS en `tokens.css` para transparencia real en `glass-dark`, tipografía Sans/Serif/Mono, barras deslizantes de tamaño (`13–22 px`), ancho (`580–1280 px`) y opacidad (`35–95%`), Modo Zen, pestañas múltiples y panel lateral opcional.
-- **Paquete `.deb` y Release CI:** compilado `app/src-tauri/target/release/bundle/deb/Markleaf_0.1.0_amd64.deb` (3.19 MiB); workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) listo para Windows, macOS, Debian, Fedora, AppImage y Arch Linux.
-- **Verificación local:** `npm test` (5/5 PASS), `npx tauri build --bundles deb` (PASS, 3.19 MiB) y `cargo test` (3/3 PASS) dentro de `./app`. Pendiente: instalación del `.deb` con `sudo` y validación visual interactiva.
+- **Paquete `.deb` / Arch y Release CI:** workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) corregido para que `build-arch` compile mediante `npx tauri build --no-bundle` (con `tauri/custom-protocol` embebiendo `app/dist`), junto con el fix en `app/src-tauri/src/main.rs` (sin forzar `WEBKIT_DISABLE_DMABUF_RENDERER=1`) para renderizado visible en WebKitGTK `2.54.3` (Wayland/NVIDIA).
+- **Verificación local:** validados `npm test`, `npm run build`, `cargo test`, `npx tauri build --no-bundle`, `npm run tauri dev` y apertura gráfica en Wayland con temas sólido/transparente y modos Lectura, Editor y Fuente.
 
 ## Entornos
 
 | Entorno | Comando | Notas |
 |---|---|---|
-| Desarrollo escritorio | `cd app && npm run tauri dev` | Usa WebKitGTK 4.1 (`2.52.6`) en Linux |
+| Desarrollo escritorio | `cd app && npm run tauri dev` | Verificado con WebKitGTK 4.1 (`2.54.3`) en Linux Wayland |
 | Frontend web preview | `cd app && npm run dev` | Guardas `isTauriRuntime()` degradan diálogos nativos sin romper la UI |
 | Tests frontend / Rust | `cd app && npm test` · `cd app/src-tauri && cargo test` | Vitest (`jsdom`) + unitarios Rust |
 | Release binario | `cd app && npm run tauri build` | Genera binario nativo e instaladores |

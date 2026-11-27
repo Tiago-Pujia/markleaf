@@ -10,7 +10,7 @@ La estética debe ser limpia y moderna, soportando tema claro, tema oscuro, segu
 
 ## Decisiones
 
-1. Configurar la ventana principal en [`tauri.conf.json`](../../app/src-tauri/tauri.conf.json) con `transparent: true`, `decorations: false` y `macOSPrivateApi: true`, fijando `WEBKIT_DISABLE_DMABUF_RENDERER=1` en Linux y `set_background_color(Some(Color(0, 0, 0, 0)))` + `set_window_glass` en Rust (`Acrylic` en Windows, `HudWindow` en macOS).
+1. Configurar la ventana principal en [`tauri.conf.json`](../../app/src-tauri/tauri.conf.json) con `transparent: true`, `decorations: false` y `macOSPrivateApi: true`, aplicando `set_background_color(Some(Color(0, 0, 0, 0)))` + `set_window_glass` en Rust (`Acrylic` en Windows, `HudWindow` en macOS) y manteniendo el renderizador DMABUF por defecto en Linux (sin forzar `WEBKIT_DISABLE_DMABUF_RENDERER=1`, ya que en WebKitGTK 2.54.3 vuelve invisibles las ventanas transparentes con áreas con `overflow-y: auto`).
 2. Declarar `<meta name="color-scheme" content="light dark">` en [`index.html`](../../app/index.html) seguido inmediatamente de un script inline bloqueante mínimo que sincroniza `localStorage` (`markleaf-theme`, `color-scheme`, `markleaf-font-family`) antes del primer pintado.
 3. Soportar cinco modos en `ThemeMode`: `system`, `light`, `dark`, `glass-dark` y `glass-light` (con opacidad configurable `35–95%`). En `glass-dark`, mantener `:root` y `<meta name="color-scheme">` en `light` para que WebKitGTK no pinte un lienzo opaco oscuro detrás de `html`, aplicando `color-scheme: dark` en `.app-shell` y `#appearance-popover`.
 4. Definir fallbacks `@media (prefers-color-scheme: dark)` junto a `:root:has(> head > meta[name="color-scheme"][content="dark|light"])` para asegurar compatibilidad total en WebKitGTK.

@@ -2,6 +2,12 @@
 
 Una línea por cambio relevante, ordenado por fecha.
 
+## 2026-12-01
+
+- **Bienvenida renovada y release `v0.1.2`:** rediseñada [`app/src/welcome.ts`](../app/src/welcome.ts) con secciones completas de formato GitHub, imágenes, notas al pie, bloque desplegable, atajos con `<kbd>` y sincronización de shortcodes `:emoji:` en [`extractHeadings`](../app/src/markdown-utils.ts).
+- **Paridad con sintaxis de GitHub en Lectura:** añadidas notas al pie (`[^1]` / `[^nota]: ...` con backlinks), apertura en pestaña de enlaces relativos entre archivos Markdown (`[guía](./guia.md#seccion)` mediante comando `resolve_local_markdown_path`), soporte de shortcodes `:emoji:` comunes fuera de código y estilos GitHub para `<details>`/`<summary>`, `<sup>`/`<sub>`, `<mark>` y `.footnotes`.
+- **Soporte completo de imágenes `![alt](ruta)` (`FEAT-IMAGES-001`):** añadido comando Rust `read_local_image` (resolución de rutas relativas al `.md`, absolutas, `~/` y `file://` con límite de 25 MB), módulo [`app/src/image-utils.ts`](../app/src/image-utils.ts), renderizado seguro de `<img>` en **Lectura** y NodeView en **Editor en vivo** (`@milkdown/kit`), botón y diálogo **Imagen** en la barra de formato, inserción por drag-and-drop y ejemplo visual en [`app/src/welcome.ts`](../app/src/welcome.ts) usando [`app/public/icon.svg`](../app/public/icon.svg).
+
 ## 2026-11-27
 
 - **Fix arranque en Linux (`v0.1.1`, Arch package + WebKitGTK 2.54.3):** corregido el job `build-arch` en [`.github/workflows/release.yml`](../.github/workflows/release.yml) para compilar con `npx tauri build --no-bundle` (habilitando `tauri/custom-protocol` y embebiendo `app/dist` en lugar de apuntar a `http://localhost:1420`) y eliminada la variable forzada `WEBKIT_DISABLE_DMABUF_RENDERER=1` en [`app/src-tauri/src/main.rs`](../app/src-tauri/src/main.rs) que volvía completamente invisible la ventana transparente con contenedores desplazables en WebKitGTK `2.54.3`.

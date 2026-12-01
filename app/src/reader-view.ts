@@ -1,9 +1,16 @@
-import { renderMarkdownToHtml, safeSetHTML, toggleTaskAtIndex } from './markdown-utils';
+import {
+  getCachedLocalImageUrl,
+  isRemoteOrInlineUrl,
+  isSafeImageSrc,
+  resolveLocalImageUrl,
+} from './image-utils';
+import { renderMarkdownToHtml, safeSetHTML, splitLinkAndHash, toggleTaskAtIndex } from './markdown-utils';
 import { openExternalUrl } from './tauri-bridge';
 
 export interface ReaderViewOptions {
   container: HTMLElement;
   onMarkdownChange: (nextMarkdown: string) => void;
+  onOpenLocalLink?: (targetPath: string, hash: string | null, basePath: string | null) => void;
 }
 
 export class ReaderView {
@@ -11,6 +18,7 @@ export class ReaderView {
   private readonly article: HTMLElement;
   private readonly onMarkdownChange: (nextMarkdown: string) => void;
   private currentMarkdown = '';
+  private currentBasePath: string | null = null;
   private renderToken = 0;
 
   constructor(options: ReaderViewOptions) {
@@ -35,6 +43,14 @@ export class ReaderView {
         if (/^https?:|^mailto:/i.test(href)) {
           event.preventDefault();
           void openExternalUrl(href);
+          return;
+        }
+        event.preventDefault();
+        const { path, hash } = splitLinkAndHash(href);
+        if (path) {
+          options.onOpenLocalLink?.(path, hash, this.currentBasePath);
+        } else if (hash) {
+          this.scrollToSlug(hash);
         }
       }
     });
@@ -56,14 +72,55 @@ export class ReaderView {
     });
   }
 
-  async render(markdown: string): Promise<void> {
+  async render(markdown: string, basePath: string | null = null): Promise<void> {
     this.currentMarkdown = markdown;
+    this.currentBasePath = basePath;
     const token = ++this.renderToken;
     const html = renderMarkdownToHtml(markdown);
+    const preImageSources = this.extractPreSanitizeImageSources(html);
     await safeSetHTML(this.article, html);
     if (token !== this.renderToken) return;
 
     this.enhanceCodeBlocks();
+    await this.resolveImages(token, preImageSources);
+  }
+
+  private extractPreSanitizeImageSources(html: string): (string | null)[] {
+    if (!/<img\b/i.test(html)) return [];
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return Array.from(doc.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+  }
+
+  private async resolveImages(token: number, preSources: (string | null)[]): Promise<void> {
+    const imgs = Array.from(this.article.querySelectorAll<HTMLImageElement>('img'));
+    if (imgs.length === 0) return;
+
+    const tasks = imgs.map(async (img, index) => {
+      let rawSrc = img.getAttribute('src');
+      if (!rawSrc && preSources.length === imgs.length) {
+        const pre = preSources[index];
+        if (pre && isSafeImageSrc(pre) && !isRemoteOrInlineUrl(pre) && /^(file:|([a-z]:[\\/]))/i.test(pre)) {
+          rawSrc = pre;
+        }
+      }
+      if (!rawSrc || isRemoteOrInlineUrl(rawSrc) || !isSafeImageSrc(rawSrc)) {
+        return;
+      }
+
+      const cached = getCachedLocalImageUrl(rawSrc, this.currentBasePath);
+      if (cached) {
+        img.src = cached;
+        return;
+      }
+
+      const resolved = await resolveLocalImageUrl(rawSrc, this.currentBasePath);
+      if (token !== this.renderToken) return;
+      if (resolved) {
+        img.src = resolved;
+      }
+    });
+
+    await Promise.all(tasks);
   }
 
   scrollToSlug(slug: string): void {

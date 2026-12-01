@@ -134,6 +134,15 @@ export class SourceEditor {
     this.view.focus();
   }
 
+  insertText(text: string): void {
+    const selection = this.view.state.selection.main;
+    this.view.dispatch({
+      changes: { from: selection.from, to: selection.to, insert: text },
+      selection: { anchor: selection.from + text.length },
+    });
+    this.view.focus();
+  }
+
   scrollToLine(lineNumber: number): void {
     const totalLines = this.view.state.doc.lines;
     const clamped = Math.max(1, Math.min(lineNumber, totalLines));

@@ -41,5 +41,5 @@ Backlog único del proyecto.
 | ID | Tarea | Estado | Depende de | Criterio de aceptación |
 |---|---|---|---|---|
 | `PKG-BUILD-001` | Generar y medir binario de producción (`npm run tauri build`) | `READY` | `E2E-TAURI-001` | Medir tamaño final de binario/AppImage/.deb y consumo de RAM en reposo. |
-| `FEAT-IMAGES-001` | Resolución de imágenes locales relativas al archivo `.md` abierto | `TODO` | `E2E-TAURI-001` | Convertir rutas relativas seguras (`./img/foto.png`) mediante protocolo `asset:` o base segura dentro del directorio del documento. |
+| `FEAT-IMAGES-001` | Resolución de imágenes locales relativas al archivo `.md` abierto | `IN_PROGRESS` | `E2E-TAURI-001` | Implementado en `lib.rs` (`read_local_image`), `image-utils.ts`, `ReaderView`, `LiveEditor`, diálogo **Imagen**, drag-and-drop y `Bienvenida.md`; `npm test` (11/11 PASS), `npm run build` PASS, `cargo test` (4/4 PASS) y `npx tauri build --no-bundle` PASS; pendiente validación interactiva en ventana nativa. |
 | `FEAT-MATH-MERMAID-001` | Evaluar soporte opt-in/lazy para fórmulas KaTeX y diagramas Mermaid | `TODO` | `PKG-BUILD-001` | Cargar librerías de renderizado únicamente cuando el documento contenga bloques `$$` o ` ```mermaid ` para no penalizar arranque. |

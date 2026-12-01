@@ -1,5 +1,6 @@
 import hljs from 'highlight.js/lib/common';
 import { Marked, type Tokens } from 'marked';
+import { isSafeImageSrc, normalizeImageHref } from './image-utils';
 import type { DocumentStats, HeadingItem } from './types';
 
 const SAFE_ELEMENTS = [
@@ -26,6 +27,171 @@ const ALERT_LABELS: Record<string, { label: string; cls: string }> = {
   CAUTION: { label: 'Precaución', cls: 'markdown-alert-caution' },
 };
 
+const GITHUB_EMOJIS: Record<string, string> = {
+  '+1': '👍',
+  '-1': '👎',
+  '100': '💯',
+  art: '🎨',
+  arrow_down: '⬇️',
+  arrow_left: '⬅️',
+  arrow_right: '➡️',
+  arrow_up: '⬆️',
+  book: '📖',
+  bookmark: '🔖',
+  bug: '🐛',
+  bulb: '💡',
+  calendar: '📅',
+  check: '✔️',
+  clap: '👏',
+  computer: '💻',
+  construction: '🚧',
+  cross_mark: '❌',
+  desktop_computer: '🖥️',
+  exclamation: '❗',
+  eyes: '👀',
+  file_folder: '📁',
+  fire: '🔥',
+  gear: '⚙️',
+  globe_with_meridians: '🌐',
+  grin: '😁',
+  hammer: '🔨',
+  heart: '❤️',
+  heavy_check_mark: '✔️',
+  hourglass: '⏳',
+  information_source: 'ℹ️',
+  joy: '😂',
+  key: '🔑',
+  label: '🏷️',
+  link: '🔗',
+  lock: '🔒',
+  mag: '🔍',
+  memo: '📝',
+  package: '📦',
+  page_facing_up: '📄',
+  pencil: '✏️',
+  pushpin: '📌',
+  question: '❓',
+  recycle: '♻️',
+  rocket: '🚀',
+  rotating_light: '🚨',
+  shield: '🛡️',
+  smile: '😄',
+  sparkles: '✨',
+  star: '⭐',
+  stopwatch: '⏱️',
+  sunglasses: '😎',
+  tada: '🎉',
+  thinking: '🤔',
+  thumbsdown: '👎',
+  thumbsup: '👍',
+  trash: '🗑️',
+  warning: '⚠️',
+  wave: '👋',
+  white_check_mark: '✅',
+  wrench: '🔧',
+  x: '❌',
+  zap: '⚡',
+};
+
+export function isSafeLinkHref(href: string): boolean {
+  const clean = href.trim();
+  if (!clean) return false;
+  if (/^[a-z]:[\\/]/i.test(clean)) return true;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) {
+    return /^(https?:|mailto:|file:)/i.test(clean);
+  }
+  return true;
+}
+
+export function splitLinkAndHash(href: string): { path: string; hash: string | null } {
+  const clean = normalizeImageHref(href);
+  const hashIdx = clean.indexOf('#');
+  if (hashIdx === -1) {
+    return { path: clean, hash: null };
+  }
+  return {
+    path: clean.slice(0, hashIdx),
+    hash: clean.slice(hashIdx + 1) || null,
+  };
+}
+
+function extractFootnotes(markdown: string): {
+  body: string;
+  definitions: Map<string, string>;
+} {
+  const lines = markdown.split(/\r?\n/);
+  const keptLines: string[] = [];
+  const definitions = new Map<string, string>();
+  let inFence = false;
+  let fenceChar = '';
+  let activeId: string | null = null;
+  let activeLines: string[] = [];
+
+  const flushActive = () => {
+    if (activeId !== null) {
+      while (activeLines.length > 0 && activeLines[activeLines.length - 1].trim() === '') {
+        activeLines.pop();
+      }
+      if (!definitions.has(activeId)) {
+        definitions.set(activeId, activeLines.join('\n'));
+      }
+      activeId = null;
+      activeLines = [];
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      flushActive();
+      const marker = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker;
+      } else if (marker === fenceChar) {
+        inFence = false;
+        fenceChar = '';
+      }
+      keptLines.push(line);
+      continue;
+    }
+
+    if (inFence) {
+      keptLines.push(line);
+      continue;
+    }
+
+    const defMatch = line.match(/^\[\^([^\s\]]+)\]:(?:[ \t]+(.*))?$/);
+    if (defMatch) {
+      flushActive();
+      activeId = defMatch[1];
+      activeLines = [defMatch[2] ?? ''];
+      continue;
+    }
+
+    if (activeId !== null) {
+      if (/^(?: {2,}|\t)/.test(line)) {
+        activeLines.push(line.replace(/^(?: {1,4}|\t)/, ''));
+        continue;
+      }
+      if (line.trim() === '') {
+        const nextLine = lines[i + 1];
+        if (nextLine !== undefined && /^(?: {2,}|\t)/.test(nextLine)) {
+          activeLines.push('');
+          continue;
+        }
+      }
+      flushActive();
+    }
+
+    keptLines.push(line);
+  }
+
+  flushActive();
+  return { body: keptLines.join('\n'), definitions };
+}
+
 export function slugifyHeading(text: string): string {
   return text
     .toLowerCase()
@@ -46,6 +212,13 @@ class SlugTracker {
     this.counts.set(base, seen + 1);
     return seen === 0 ? base : `${base}-${seen}`;
   }
+}
+
+function replaceEmojiShortcodesOutsideCode(text: string): string {
+  return text.replace(/`[^`]*`|:([a-z0-9_+-]+):/gi, (full, name?: string) => {
+    if (!name) return full;
+    return GITHUB_EMOJIS[name.toLowerCase()] ?? full;
+  });
 }
 
 export function extractHeadings(markdown: string): HeadingItem[] {
@@ -74,7 +247,9 @@ export function extractHeadings(markdown: string): HeadingItem[] {
     const match = line.match(/^(#{1,4})\s+(.+?)\s*#*\s*$/);
     if (match) {
       const level = match[1].length;
-      const rawText = match[2].replace(/\\([\\`*_{}[\]()#+\-.!])/g, '$1').trim();
+      const rawText = replaceEmojiShortcodesOutsideCode(
+        match[2].replace(/\\([\\`*_{}[\]()#+\-.!])/g, '$1').trim(),
+      );
       if (rawText) {
         headings.push({
           level,
@@ -152,6 +327,15 @@ function escapeHtml(value: string): string {
 
 export function renderMarkdownToHtml(markdown: string): string {
   const slugs = new SlugTracker();
+  const { body, definitions } = extractFootnotes(markdown);
+
+  interface FootnoteEntry {
+    id: string;
+    num: number;
+    refIds: string[];
+  }
+  const orderedFootnotes: FootnoteEntry[] = [];
+  const footnotesById = new Map<string, FootnoteEntry>();
 
   const marked = new Marked({
     gfm: true,
@@ -159,6 +343,66 @@ export function renderMarkdownToHtml(markdown: string): string {
   });
 
   marked.use({
+    extensions: [
+      {
+        name: 'footnoteRef',
+        level: 'inline',
+        start(src: string) {
+          return src.indexOf('[^');
+        },
+        tokenizer(src: string) {
+          const match = src.match(/^\[\^([^\s\]]+)\]/);
+          if (!match) return;
+          const id = match[1];
+          if (!definitions.has(id)) return;
+          let entry = footnotesById.get(id);
+          if (!entry) {
+            entry = {
+              id,
+              num: orderedFootnotes.length + 1,
+              refIds: [],
+            };
+            footnotesById.set(id, entry);
+            orderedFootnotes.push(entry);
+          }
+          const occurrence = entry.refIds.length + 1;
+          const refId = occurrence === 1 ? `fnref-${entry.num}` : `fnref-${entry.num}-${occurrence}`;
+          entry.refIds.push(refId);
+          return {
+            type: 'footnoteRef',
+            raw: match[0],
+            num: entry.num,
+            refId,
+          };
+        },
+        renderer(token) {
+          const num = Number(token.num);
+          const refId = String(token.refId ?? '');
+          return `<sup><a id="${escapeHtml(refId)}" href="#fn-${num}" class="footnote-ref">${num}</a></sup>`;
+        },
+      },
+      {
+        name: 'githubEmoji',
+        level: 'inline',
+        start(src: string) {
+          return src.indexOf(':');
+        },
+        tokenizer(src: string) {
+          const match = src.match(/^:([a-z0-9_+-]+):/i);
+          if (!match) return;
+          const emoji = GITHUB_EMOJIS[match[1].toLowerCase()];
+          if (!emoji) return;
+          return {
+            type: 'githubEmoji',
+            raw: match[0],
+            emoji,
+          };
+        },
+        renderer(token) {
+          return String(token.emoji ?? '');
+        },
+      },
+    ],
     renderer: {
       heading(this, { tokens, depth }: Tokens.Heading): string {
         const inner = this.parser.parseInline(tokens);
@@ -201,16 +445,50 @@ export function renderMarkdownToHtml(markdown: string): string {
       },
 
       link(this, { href, title, tokens }: Tokens.Link): string {
-        const safeHref = /^(https?:|mailto:|#|\/|\.)/i.test(href) ? href : '#';
+        const rawHref = normalizeImageHref(href ?? '');
+        const safeHref = isSafeLinkHref(rawHref) ? rawHref : '#';
         const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
         const isExternal = /^https?:/i.test(safeHref);
         const extra = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
         return `<a href="${escapeHtml(safeHref)}"${titleAttr}${extra}>${this.parser.parseInline(tokens)}</a>`;
       },
+
+      image({ href, title, text }: Tokens.Image): string {
+        const cleanHref = normalizeImageHref(href ?? '');
+        const altAttr = ` alt="${escapeHtml(text ?? '')}"`;
+        const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+        if (!isSafeImageSrc(cleanHref)) {
+          return `<img${altAttr}${titleAttr} />`;
+        }
+        return `<img src="${escapeHtml(cleanHref)}"${altAttr}${titleAttr} />`;
+      },
     },
   });
 
-  return marked.parse(markdown) as string;
+  let html = marked.parse(body) as string;
+
+  if (orderedFootnotes.length > 0) {
+    const itemsHtml = orderedFootnotes
+      .map((entry) => {
+        const defText = definitions.get(entry.id) ?? '';
+        const parsedDef = (marked.parse(defText) as string).trim();
+        const backlinks = entry.refIds
+          .map(
+            (refId, idx) =>
+              `<a href="#${escapeHtml(refId)}" class="footnote-backref" title="Volver al texto">${idx === 0 ? '↩' : `↩<sup>${idx + 1}</sup>`}</a>`,
+          )
+          .join(' ');
+        const withBacklink = parsedDef.endsWith('</p>')
+          ? `${parsedDef.slice(0, -4)} ${backlinks}</p>`
+          : `${parsedDef}\n<p>${backlinks}</p>`;
+        return `<li id="fn-${entry.num}">${withBacklink}</li>`;
+      })
+      .join('\n');
+
+    html += `\n<div class="footnotes"><hr />\n<ol>\n${itemsHtml}\n</ol>\n</div>\n`;
+  }
+
+  return html;
 }
 
 let domPurifyPromise: Promise<typeof import('dompurify')['default']> | null = null;

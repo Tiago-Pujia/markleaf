@@ -174,6 +174,7 @@
         <button type="button" class="format-btn" data-format="quote" title="Cita">&gt; Cita</button>
         <button type="button" class="format-btn" data-format="codeBlock" title="Bloque de código">``` Bloque</button>
         <button type="button" class="format-btn" data-format="table" title="Insertar tabla 3x3">Tabla</button>
+        <button type="button" class="format-btn" data-format="image" title="Insertar imagen (![alt](ruta))">Imagen</button>
         <button type="button" class="format-btn" data-format="hr" title="Separador horizontal">―</button>
       </div>
 
@@ -254,5 +255,37 @@
         </div>
       </div>
     </div>
+
+    <dialog id="image-dialog" class="ui-dialog" aria-labelledby="image-dialog-title">
+      <form method="dialog" id="image-dialog-form" class="dialog-form">
+        <h2 class="dialog-title" id="image-dialog-title">Insertar imagen</h2>
+        <div class="dialog-field">
+          <label class="popover-label" for="image-src-input">Ruta o URL</label>
+          <div class="dialog-input-row">
+            <input
+              type="text"
+              id="image-src-input"
+              class="ui-input"
+              placeholder="./imagenes/foto.png o https://..."
+              required
+            />
+            <button type="button" class="ui-btn" id="btn-pick-image" hidden>Elegir…</button>
+          </div>
+        </div>
+        <div class="dialog-field">
+          <label class="popover-label" for="image-alt-input">Texto alternativo (alt)</label>
+          <input
+            type="text"
+            id="image-alt-input"
+            class="ui-input"
+            placeholder="Descripción breve de la imagen"
+          />
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="ui-btn" id="btn-cancel-image">Cancelar</button>
+          <button type="submit" class="ui-btn ui-btn-primary">Insertar</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

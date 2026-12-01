@@ -3,6 +3,14 @@ import './styles/app.css';
 import './styles/markdown.css';
 
 import type { FormatAction, LiveEditor } from './live-editor';
+import {
+  defaultAltFromPath,
+  formatImageMarkdown,
+  isImageFilePath,
+  isSafeImageSrc,
+  makeRelativeImagePath,
+  normalizeImageHref,
+} from './image-utils';
 import { computeStats, extractHeadings } from './markdown-utils';
 import { ReaderView } from './reader-view';
 import type { SourceEditor } from './source-editor';
@@ -10,13 +18,16 @@ import {
   closeWindow,
   createMarkdownFile,
   getCliStartup,
+  isTauriRuntime,
   listFolderTree,
   minimizeWindow,
   onDragDropFiles,
   pickFolder,
+  pickImageFile,
   pickMarkdownFiles,
   pickSavePath,
   readMarkdownFile,
+  resolveLocalMarkdownPath,
   setWindowGlass,
   syncWindowMaximized,
   toggleMaximizeWindow,
@@ -95,6 +106,12 @@ class MarkleafApp {
   private opacitySection = document.getElementById('opacity-section')!;
   private opacityRange = document.getElementById('opacity-range') as HTMLInputElement;
   private opacityValue = document.getElementById('opacity-value')!;
+  private imageDialog = document.getElementById('image-dialog') as HTMLDialogElement;
+  private imageDialogForm = document.getElementById('image-dialog-form') as HTMLFormElement;
+  private imageSrcInput = document.getElementById('image-src-input') as HTMLInputElement;
+  private imageAltInput = document.getElementById('image-alt-input') as HTMLInputElement;
+  private btnPickImage = document.getElementById('btn-pick-image') as HTMLButtonElement;
+  private btnCancelImage = document.getElementById('btn-cancel-image') as HTMLButtonElement;
 
   constructor() {
     const storedTheme = loadStoredTheme();
@@ -123,6 +140,9 @@ class MarkleafApp {
     this.readerView = new ReaderView({
       container: this.readerPane,
       onMarkdownChange: (next) => this.handleContentChange(next, 'reader'),
+      onOpenLocalLink: (targetPath, hash, basePath) => {
+        void this.openLocalMarkdownLink(targetPath, hash, basePath);
+      },
     });
 
     this.bindEvents();
@@ -132,12 +152,19 @@ class MarkleafApp {
     });
   }
 
-  private async ensureLiveEditor(initialMarkdown = ''): Promise<LiveEditor> {
-    if (this.liveEditor) return this.liveEditor;
+  private async ensureLiveEditor(
+    initialMarkdown = '',
+    basePath: string | null = this.getActiveTab()?.path ?? null,
+  ): Promise<LiveEditor> {
+    if (this.liveEditor) {
+      this.liveEditor.setBasePath(basePath);
+      return this.liveEditor;
+    }
     this.liveEditorPromise ??= import('./live-editor').then(({ LiveEditor }) => {
       const editor = new LiveEditor({
         container: this.livePane,
         initialMarkdown,
+        basePath,
         onChange: (next) => this.handleContentChange(next, 'live'),
       });
       this.liveEditor = editor;
@@ -247,9 +274,10 @@ class MarkleafApp {
 
   private async syncEditorsToTab(tab: TabDocument): Promise<void> {
     if (tab.mode === 'reader') {
-      await this.readerView.render(tab.content);
+      await this.readerView.render(tab.content, tab.path);
     } else if (tab.mode === 'live') {
-      const live = await this.ensureLiveEditor(tab.content);
+      const live = await this.ensureLiveEditor(tab.content, tab.path);
+      live.setBasePath(tab.path);
       await live.setMarkdown(tab.content);
     } else {
       const source = await this.ensureSourceEditor();
@@ -307,6 +335,19 @@ class MarkleafApp {
     this.updateStatusBar(tab);
     if (this.settings.sidebarOpen && this.settings.sidebarTab === 'outline') {
       this.renderSidebar();
+    }
+  }
+
+  private async openLocalMarkdownLink(
+    targetPath: string,
+    hash: string | null,
+    basePath: string | null,
+  ): Promise<void> {
+    const resolved = await resolveLocalMarkdownPath(targetPath, basePath);
+    if (!resolved) return;
+    await this.openFilePath(resolved);
+    if (hash) {
+      this.readerView.scrollToSlug(hash);
     }
   }
 
@@ -380,6 +421,10 @@ class MarkleafApp {
       tab.title = basename(targetPath);
       tab.savedContent = tab.content;
       tab.dirty = false;
+      this.liveEditor?.setBasePath(tab.path);
+      if (tab.mode === 'reader') {
+        await this.readerView.render(tab.content, tab.path);
+      }
       this.renderTabs();
       this.updateStatusBar(tab);
       if (this.folderRoot) {
@@ -650,6 +695,38 @@ class MarkleafApp {
     );
   }
 
+  private openImageDialog(): void {
+    this.imageSrcInput.value = '';
+    this.imageAltInput.value = '';
+    this.btnPickImage.hidden = !isTauriRuntime();
+    this.imageDialog.showModal();
+    this.imageSrcInput.focus();
+  }
+
+  private async insertImageIntoActiveTab(rawSrc: string, alt: string): Promise<void> {
+    const src = normalizeImageHref(rawSrc);
+    if (!src || !isSafeImageSrc(src)) return;
+
+    let tab = this.getActiveTab();
+    if (!tab) {
+      this.createBlankTab();
+      tab = this.getActiveTab();
+    }
+    if (!tab) return;
+
+    if (tab.mode === 'source') {
+      const source = await this.ensureSourceEditor();
+      source.insertText(formatImageMarkdown(alt, src));
+      return;
+    }
+
+    if (tab.mode === 'reader') {
+      await this.setViewMode('live');
+    }
+    const live = await this.ensureLiveEditor(tab.content, tab.path);
+    await live.insertImage(src, alt);
+  }
+
   private toggleZenMode(): void {
     this.settings.zenMode = !this.settings.zenMode;
     document.documentElement.classList.toggle('zen-mode', this.settings.zenMode);
@@ -683,10 +760,47 @@ class MarkleafApp {
 
     for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-format]')) {
       btn.addEventListener('click', () => {
-        const action = btn.dataset.format as FormatAction;
-        void this.ensureLiveEditor(this.getActiveTab()?.content ?? '').then((live) => live.runFormat(action));
+        const rawAction = btn.dataset.format;
+        if (rawAction === 'image') {
+          this.openImageDialog();
+          return;
+        }
+        const action = rawAction as FormatAction;
+        const tab = this.getActiveTab();
+        void this.ensureLiveEditor(tab?.content ?? '', tab?.path ?? null).then((live) => live.runFormat(action));
       });
     }
+
+    this.btnPickImage.addEventListener('click', async () => {
+      const picked = await pickImageFile();
+      if (!picked) return;
+      const relOrAbs = makeRelativeImagePath(picked, this.getActiveTab()?.path ?? null);
+      this.imageSrcInput.value = relOrAbs;
+      if (!this.imageAltInput.value.trim()) {
+        this.imageAltInput.value = defaultAltFromPath(picked);
+      }
+      this.imageAltInput.focus();
+    });
+
+    this.btnCancelImage.addEventListener('click', () => {
+      this.imageDialog.close();
+    });
+
+    this.imageDialog.addEventListener('click', (event) => {
+      if (event.target === this.imageDialog) {
+        this.imageDialog.close();
+      }
+    });
+
+    this.imageDialogForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const src = this.imageSrcInput.value.trim();
+      const alt = this.imageAltInput.value.trim();
+      this.imageDialog.close();
+      if (src) {
+        void this.insertImageIntoActiveTab(src, alt);
+      }
+    });
 
     for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-theme-option]')) {
       btn.addEventListener('click', () => {
@@ -797,10 +911,15 @@ class MarkleafApp {
     });
 
     void onDragDropFiles(async (paths) => {
-      for (const path of paths) {
-        if (/\.(md|markdown|mdx|txt)$/i.test(path)) {
-          await this.openFilePath(path);
-        }
+      const mdPaths = paths.filter((p) => /\.(md|markdown|mdx|txt)$/i.test(p));
+      const imgPaths = paths.filter((p) => isImageFilePath(p));
+
+      for (const path of mdPaths) {
+        await this.openFilePath(path);
+      }
+      for (const path of imgPaths) {
+        const relOrAbs = makeRelativeImagePath(path, this.getActiveTab()?.path ?? null);
+        await this.insertImageIntoActiveTab(relOrAbs, defaultAltFromPath(path));
       }
     });
   }

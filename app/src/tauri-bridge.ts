@@ -17,6 +17,22 @@ export async function readMarkdownFile(path: string): Promise<string> {
   return invoke<string>('read_markdown_file', { path });
 }
 
+export async function resolveLocalMarkdownPath(
+  target: string,
+  basePath: string | null,
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string>('resolve_local_markdown_path', { target, basePath });
+  } catch {
+    return null;
+  }
+}
+
+export async function readLocalImage(src: string, basePath: string | null): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('read_local_image', { src, basePath });
+}
+
 export async function writeMarkdownFile(path: string, content: string): Promise<void> {
   return invoke<void>('write_markdown_file', { path, content });
 }
@@ -52,6 +68,21 @@ export async function pickMarkdownFiles(): Promise<string[]> {
   });
   if (!selected) return [];
   return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function pickImageFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await open({
+    title: 'Seleccionar imagen',
+    multiple: false,
+    filters: [
+      {
+        name: 'Imágenes',
+        extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'jfif'],
+      },
+    ],
+  });
+  return typeof selected === 'string' ? selected : null;
 }
 
 export async function pickFolder(): Promise<string | null> {

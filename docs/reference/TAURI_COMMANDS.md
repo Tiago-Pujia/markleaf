@@ -9,6 +9,8 @@ Referencia de los comandos expuestos por [`app/src-tauri/src/lib.rs`](../../app/
 | Comando | Entrada | Salida (`Result` / JSON) | Comportamiento |
 |---|---|---|---|
 | `read_markdown_file` | `{ path: string }` | `string` (UTF-8) | Lee el archivo indicado o devuelve error legible si falla la lectura. |
+| `resolve_local_markdown_path` | `{ target: string, basePath: string \| null }` | `string` | Resuelve enlaces locales relativos o absolutos hacia archivos `.md`/`.markdown`/`.mdx`/`.txt` existentes para abrirlos en pestaña desde Lectura. |
+| `read_local_image` | `{ src: string, basePath: string \| null }` | `Response` (`ArrayBuffer` binario) | Resuelve rutas locales relativas a `basePath`, absolutas, `~/` y `file://` (con decodificación `%XX`), valida extensión de imagen soportada y tamaño máximo (`25 MB`) y devuelve los bytes crudos. |
 | `write_markdown_file` | `{ path: string, content: string }` | `void` | Crea directorios padre si faltan y escribe el contenido completo al archivo. |
 | `create_markdown_file` | `{ path: string }` | `void` | Crea un archivo vacío; falla si `path` ya existe para evitar sobrescrituras. |
 | `list_folder_tree` | `{ root: string }` | `TreeNode[]` | Valida que `root` sea directorio y escanea recursivamente hasta `MAX_TREE_DEPTH = 6`, omitiendo ocultos y `SKIP_DIRS`, filtrando extensiones `md`, `markdown`, `mdx`, `txt`. |

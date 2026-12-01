@@ -12,7 +12,9 @@ import { trailing } from '@milkdown/kit/plugin/trailing';
 import {
   commonmark,
   createCodeBlockCommand,
+  imageSchema,
   insertHrCommand,
+  insertImageCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
@@ -22,7 +24,13 @@ import {
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
 import { gfm, insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
-import { callCommand, getMarkdown, replaceAll } from '@milkdown/kit/utils';
+import { $view, callCommand, getMarkdown, replaceAll } from '@milkdown/kit/utils';
+import {
+  getCachedLocalImageUrl,
+  isRemoteOrInlineUrl,
+  isSafeImageSrc,
+  resolveLocalImageUrl,
+} from './image-utils';
 
 export type FormatAction =
   | 'bold'
@@ -42,6 +50,7 @@ export type FormatAction =
 export interface LiveEditorOptions {
   container: HTMLElement;
   initialMarkdown: string;
+  basePath?: string | null;
   onChange: (nextMarkdown: string) => void;
 }
 
@@ -58,11 +67,79 @@ export class LiveEditor {
   private readyPromise: Promise<void>;
   private suppressChange = false;
   private currentValue: string;
+  private basePath: string | null;
+  private imageRefreshers = new Set<() => void>();
 
   constructor(options: LiveEditorOptions) {
     this.container = options.container;
     this.currentValue = options.initialMarkdown;
+    this.basePath = options.basePath ?? null;
     this.readyPromise = this.init(options.initialMarkdown, options.onChange);
+  }
+
+  private createImageViewPlugin() {
+    return $view(imageSchema.node, () => (initialNode) => {
+      const img = document.createElement('img');
+      img.className = 'milkdown-image';
+      let currentNode = initialNode;
+      let alive = true;
+      let resolveToken = 0;
+
+      const applyNode = (node: typeof initialNode) => {
+        currentNode = node;
+        const rawSrc = String(node.attrs.src ?? '');
+        img.alt = String(node.attrs.alt ?? '');
+        const title = String(node.attrs.title ?? '');
+        if (title) {
+          img.title = title;
+        } else {
+          img.removeAttribute('title');
+        }
+
+        const token = ++resolveToken;
+        if (!isSafeImageSrc(rawSrc)) {
+          img.removeAttribute('src');
+          return;
+        }
+
+        if (isRemoteOrInlineUrl(rawSrc)) {
+          img.src = rawSrc;
+          return;
+        }
+
+        const cached = getCachedLocalImageUrl(rawSrc, this.basePath);
+        if (cached) {
+          img.src = cached;
+          return;
+        }
+
+        img.src = rawSrc;
+        void resolveLocalImageUrl(rawSrc, this.basePath).then((blobUrl) => {
+          if (!alive || token !== resolveToken) return;
+          if (blobUrl) {
+            img.src = blobUrl;
+          }
+        });
+      };
+
+      const refresh = () => applyNode(currentNode);
+      this.imageRefreshers.add(refresh);
+      applyNode(initialNode);
+
+      return {
+        dom: img,
+        update: (updatedNode) => {
+          if (updatedNode.type.name !== 'image') return false;
+          applyNode(updatedNode);
+          return true;
+        },
+        ignoreMutation: () => true,
+        destroy: () => {
+          alive = false;
+          this.imageRefreshers.delete(refresh);
+        },
+      };
+    });
   }
 
   private async init(initialMarkdown: string, onChange: (next: string) => void): Promise<void> {
@@ -87,6 +164,7 @@ export class LiveEditor {
         });
       })
       .use(commonmark)
+      .use(this.createImageViewPlugin())
       .use(gfm)
       .use(history)
       .use(clipboard)
@@ -95,6 +173,14 @@ export class LiveEditor {
       .use(indent)
       .use(trailing)
       .create();
+  }
+
+  setBasePath(basePath: string | null): void {
+    if (this.basePath === basePath) return;
+    this.basePath = basePath;
+    for (const refresh of this.imageRefreshers) {
+      refresh();
+    }
   }
 
   async setMarkdown(markdown: string): Promise<void> {
@@ -130,6 +216,15 @@ export class LiveEditor {
     await this.readyPromise;
     const heading = this.container.querySelector<HTMLElement>(`#${CSS.escape(slug)}`);
     heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async insertImage(src: string, alt = '', title = ''): Promise<void> {
+    await this.readyPromise;
+    if (!this.editor) return;
+    this.editor.action((ctx) => {
+      callCommand(insertImageCommand.key, { src, alt, title })(ctx);
+      ctx.get(editorViewCtx).focus();
+    });
   }
 
   async runFormat(action: FormatAction): Promise<void> {

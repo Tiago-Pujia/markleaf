@@ -6,6 +6,7 @@ import {
   safeSetHTML,
   toggleTaskAtIndex,
 } from './markdown-utils';
+import { WELCOME_MARKDOWN } from './welcome';
 
 describe('extractHeadings', () => {
   it('extracts H1-H4 headings, deduplicates slugs, and ignores fenced code blocks', () => {
@@ -91,14 +92,74 @@ describe('renderMarkdownToHtml & safeSetHTML', () => {
   });
 
   it('strips dangerous scripts, event handlers, and javascript: links', async () => {
-    const dirtyMd = 'Hola <script>alert(1)</script> <img src="x" onerror="alert(2)"> [link](javascript:alert(3))';
+    const dirtyMd = 'Hola <script>alert(1)</script> <img src="x" onerror="alert(2)"> ![bad](javascript:alert(4)) [link](javascript:alert(3))';
     const html = renderMarkdownToHtml(dirtyMd);
     const host = document.createElement('div');
     await safeSetHTML(host, html);
 
     expect(host.querySelector('script')).toBeNull();
     expect(host.innerHTML).not.toContain('onerror');
+    const imgs = host.querySelectorAll('img');
+    expect(imgs[1]?.getAttribute('src')).toBeNull();
     const link = host.querySelector('a');
     expect(link?.getAttribute('href')).toBe('#');
+  });
+
+  it('renders Markdown images and includes an image example in WELCOME_MARKDOWN', async () => {
+    const html = renderMarkdownToHtml('![Logo de Markleaf](/icon.svg)');
+    const host = document.createElement('div');
+    await safeSetHTML(host, html);
+
+    const img = host.querySelector('img');
+    expect(img?.getAttribute('src')).toBe('/icon.svg');
+    expect(img?.getAttribute('alt')).toBe('Logo de Markleaf');
+
+    expect(WELCOME_MARKDOWN).toContain('![Logo de Markleaf](/icon.svg)');
+    const welcomeHost = document.createElement('div');
+    await safeSetHTML(welcomeHost, renderMarkdownToHtml(WELCOME_MARKDOWN));
+    expect(welcomeHost.querySelector('#atajos-de-teclado')).not.toBeNull();
+    expect(welcomeHost.querySelectorAll('.footnotes ol > li')).toHaveLength(2);
+    expect(welcomeHost.querySelectorAll('details')).toHaveLength(1);
+    expect(welcomeHost.querySelector('mark')?.textContent).toBe('texto resaltado');
+  });
+
+  it('renders GitHub footnotes, common :emoji: shortcodes, details, and relative links', async () => {
+    const md = [
+      'Texto con nota[^nota] y segunda[^1] :rocket: y `:rocket:` literal.',
+      '',
+      '[Guía](docs/guia.md#inicio)',
+      '',
+      '<details><summary>Detalles</summary>',
+      '',
+      'Contenido oculto',
+      '',
+      '</details>',
+      '',
+      '[^1]: Segunda referencia.',
+      '[^nota]: Primera con **énfasis**.',
+      '[^sin-uso]: No debería mostrarse.',
+    ].join('\n');
+
+    const html = renderMarkdownToHtml(md);
+    const host = document.createElement('div');
+    await safeSetHTML(host, html);
+
+    const refs = host.querySelectorAll('a.footnote-ref');
+    expect(refs).toHaveLength(2);
+    expect(refs[0].textContent).toBe('1');
+    expect(refs[0].getAttribute('href')).toBe('#fn-1');
+    expect(refs[1].textContent).toBe('2');
+    expect(refs[1].getAttribute('href')).toBe('#fn-2');
+
+    const footnoteItems = host.querySelectorAll('.footnotes ol > li');
+    expect(footnoteItems).toHaveLength(2);
+    expect(footnoteItems[0].textContent).toContain('Primera con énfasis.');
+    expect(footnoteItems[1].textContent).toContain('Segunda referencia.');
+    expect(host.textContent).not.toContain('No debería mostrarse.');
+
+    expect(host.textContent).toContain('🚀');
+    expect(host.querySelector('code')?.textContent).toBe(':rocket:');
+    expect(host.querySelector('a[href="docs/guia.md#inicio"]')?.textContent).toBe('Guía');
+    expect(host.querySelector('details > summary')?.textContent).toBe('Detalles');
   });
 });

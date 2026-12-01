@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-11-27 · Rama actual: `main` · Fase: Release `v0.1.1` (arranque Linux corregido)
+Actualizado: 2026-12-01 · Rama actual: `main` · Fase: Release `v0.1.2` (imágenes locales, paridad GitHub y bienvenida renovada)
 
 Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente en [TASKS](TASKS.md).
 
@@ -13,7 +13,9 @@ Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente 
   - **Fuente:** CodeMirror 6 cargado bajo demanda (`import('./source-editor')`).
 - **Estética e interfaz:** 5 variantes de tema (`system`, `light`, `dark`, `glass-dark`, `glass-light`), corregida la especificidad CSS en `tokens.css` para transparencia real en `glass-dark`, tipografía Sans/Serif/Mono, barras deslizantes de tamaño (`13–22 px`), ancho (`580–1280 px`) y opacidad (`35–95%`), Modo Zen, pestañas múltiples y panel lateral opcional.
 - **Paquete `.deb` / Arch y Release CI:** workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) corregido para que `build-arch` compile mediante `npx tauri build --no-bundle` (con `tauri/custom-protocol` embebiendo `app/dist`), junto con el fix en `app/src-tauri/src/main.rs` (sin forzar `WEBKIT_DISABLE_DMABUF_RENDERER=1`) para renderizado visible en WebKitGTK `2.54.3` (Wayland/NVIDIA).
-- **Verificación local:** validados `npm test`, `npm run build`, `cargo test`, `npx tauri build --no-bundle`, `npm run tauri dev` y apertura gráfica en Wayland con temas sólido/transparente y modos Lectura, Editor y Fuente.
+- **Imágenes (`![alt](ruta)`):** soporte en **Lectura** (`ReaderView` + `markdown-utils.ts`) y **Editor en vivo** (`LiveEditor` NodeView sin mutar el Markdown), botón/diálogo **Imagen**, inserción por drag-and-drop, comando Rust `read_local_image` para rutas locales y ejemplo en `Bienvenida.md` (`/icon.svg`).
+- **Fidelidad GitHub en Lectura:** notas al pie (`[^1]`), navegación entre archivos `.md` por enlaces relativos (`resolve_local_markdown_path`), shortcodes `:emoji:` comunes, `<details>`/`<summary>`, `<sup>`/`<sub>` y `<mark>`.
+- **Verificación local:** validados `npm test` (13/13), `npm run build`, `cargo test` (4/4), `npx tauri build --no-bundle` y empaquetado `.pkg.tar.zst`; pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
 
 ## Entornos
 

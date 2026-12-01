@@ -15,7 +15,7 @@ Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente 
 - **Paquete `.deb` / Arch y Release CI:** workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) corregido para que `build-arch` compile mediante `npx tauri build --no-bundle` (con `tauri/custom-protocol` embebiendo `app/dist`), junto con el fix en `app/src-tauri/src/main.rs` (sin forzar `WEBKIT_DISABLE_DMABUF_RENDERER=1`) para renderizado visible en WebKitGTK `2.54.3` (Wayland/NVIDIA).
 - **Imágenes (`![alt](ruta)`):** soporte en **Lectura** (`ReaderView` + `markdown-utils.ts`) y **Editor en vivo** (`LiveEditor` NodeView sin mutar el Markdown), botón/diálogo **Imagen**, inserción por drag-and-drop, comando Rust `read_local_image` para rutas locales y ejemplo en `Bienvenida.md` (`/icon.svg`).
 - **Fidelidad GitHub en Lectura:** notas al pie (`[^1]`), navegación entre archivos `.md` por enlaces relativos (`resolve_local_markdown_path`), shortcodes `:emoji:` comunes, `<details>`/`<summary>`, `<sup>`/`<sub>` y `<mark>`.
-- **Verificación local:** validados `npm test` (13/13), `npm run build`, `cargo test` (4/4), `npx tauri build --no-bundle` y empaquetado `.pkg.tar.zst`; pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
+- **Verificación local:** validados `npm test` (14/14), `npm run build`, `cargo test` (4/4), `npx tauri build --no-bundle` y empaquetado `.pkg.tar.zst`; pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
 
 ## Entornos
 

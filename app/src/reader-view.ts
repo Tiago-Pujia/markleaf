@@ -4,7 +4,13 @@ import {
   isSafeImageSrc,
   resolveLocalImageUrl,
 } from './image-utils';
-import { renderMarkdownToHtml, safeSetHTML, splitLinkAndHash, toggleTaskAtIndex } from './markdown-utils';
+import {
+  renderMarkdownToHtml,
+  safeSetHTML,
+  scrollContainerToElement,
+  splitLinkAndHash,
+  toggleTaskAtIndex,
+} from './markdown-utils';
 import { openExternalUrl } from './tauri-bridge';
 
 export interface ReaderViewOptions {
@@ -125,7 +131,9 @@ export class ReaderView {
 
   scrollToSlug(slug: string): void {
     const heading = this.article.querySelector<HTMLElement>(`#${CSS.escape(slug)}`);
-    heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (heading) {
+      scrollContainerToElement(this.container, heading);
+    }
   }
 
   private enhanceCodeBlocks(): void {

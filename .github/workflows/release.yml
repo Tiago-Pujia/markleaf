@@ -68,9 +68,6 @@ jobs:
           - platform: windows-latest
             target: ''
             args: ''
-          - platform: macos-latest
-            target: 'aarch64-apple-darwin,x86_64-apple-darwin'
-            args: '--target universal-apple-darwin'
 
     steps:
       - name: Checkout repository
@@ -121,6 +118,47 @@ jobs:
           tagName: ${{ needs.prepare-release.outputs.tag }}
           releaseDraft: true
           args: ${{ matrix.args }}
+
+  build-macos:
+    needs: prepare-release
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install frontend dependencies and verify tests
+        working-directory: app
+        run: |
+          npm ci
+          npm test
+
+      - name: Build and upload macOS universal bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          releaseId: ${{ needs.prepare-release.outputs.release_id }}
+          tagName: ${{ needs.prepare-release.outputs.tag }}
+          releaseDraft: true
+          args: '--target universal-apple-darwin'
 
   build-arch:
     needs: prepare-release
@@ -210,7 +248,8 @@ jobs:
           path: dist-arch/*.pkg.tar.zst
 
   publish-release:
-    needs: [prepare-release, build-tauri, build-arch]
+    needs: [prepare-release, build-tauri, build-macos, build-arch]
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && needs.build-tauri.result == 'success' && needs.build-arch.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Download Arch Linux package

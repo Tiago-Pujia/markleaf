@@ -12,6 +12,7 @@ import { trailing } from '@milkdown/kit/plugin/trailing';
 import {
   commonmark,
   createCodeBlockCommand,
+  headingIdGenerator,
   imageSchema,
   insertHrCommand,
   insertImageCommand,
@@ -31,6 +32,8 @@ import {
   isSafeImageSrc,
   resolveLocalImageUrl,
 } from './image-utils';
+import { scrollContainerToElement, slugifyHeading } from './markdown-utils';
+import { openExternalUrl } from './tauri-bridge';
 
 export type FormatAction =
   | 'bold'
@@ -74,8 +77,25 @@ export class LiveEditor {
     this.container = options.container;
     this.currentValue = options.initialMarkdown;
     this.basePath = options.basePath ?? null;
+    this.container.addEventListener('click', this.handleContainerClick);
     this.readyPromise = this.init(options.initialMarkdown, options.onChange);
   }
+
+  private readonly handleContainerClick = (event: MouseEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const link = target?.closest('a');
+    if (!link) return;
+    const href = link.getAttribute('href') ?? '';
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      void this.scrollToSlug(href.slice(1));
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && /^https?:|^mailto:/i.test(href)) {
+      event.preventDefault();
+      void openExternalUrl(href);
+    }
+  };
 
   private createImageViewPlugin() {
     return $view(imageSchema.node, () => (initialNode) => {
@@ -147,6 +167,7 @@ export class LiveEditor {
       .config((ctx) => {
         ctx.set(rootCtx, this.container);
         ctx.set(defaultValueCtx, initialMarkdown);
+        ctx.set(headingIdGenerator.key, (node) => slugifyHeading(node.textContent));
         ctx.update(editorViewOptionsCtx, (prev) => ({
           ...prev,
           attributes: {
@@ -212,10 +233,24 @@ export class LiveEditor {
     });
   }
 
-  async scrollToSlug(slug: string): Promise<void> {
+  async scrollToSlug(slug: string, headingIndex?: number): Promise<void> {
     await this.readyPromise;
-    const heading = this.container.querySelector<HTMLElement>(`#${CSS.escape(slug)}`);
-    heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const headings = Array.from(this.container.querySelectorAll<HTMLElement>('h1, h2, h3, h4'));
+    const byId = slug ? this.container.querySelector<HTMLElement>(`#${CSS.escape(slug)}`) : null;
+    const bySlug = slug ? headings.find((el) => slugifyHeading(el.textContent ?? '') === slug) ?? null : null;
+    const byIndex =
+      headingIndex !== undefined && headingIndex >= 0 && headingIndex < headings.length
+        ? headings[headingIndex]
+        : null;
+
+    const target =
+      (byIndex && (byIndex.id === slug || slugifyHeading(byIndex.textContent ?? '') === slug) ? byIndex : null) ??
+      byId ??
+      bySlug ??
+      byIndex;
+
+    if (!target) return;
+    scrollContainerToElement(this.container, target);
   }
 
   async insertImage(src: string, alt = '', title = ''): Promise<void> {
@@ -279,6 +314,7 @@ export class LiveEditor {
 
   async destroy(): Promise<void> {
     await this.readyPromise;
+    this.container.removeEventListener('click', this.handleContainerClick);
     await this.editor?.destroy();
     this.editor = null;
   }

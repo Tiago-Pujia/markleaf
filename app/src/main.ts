@@ -550,7 +550,7 @@ class MarkleafApp {
     }
 
     const frag = document.createDocumentFragment();
-    for (const h of headings) {
+    headings.forEach((h, index) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'outline-item';
@@ -563,13 +563,13 @@ class MarkleafApp {
         if (current.mode === 'reader') {
           this.readerView.scrollToSlug(h.slug);
         } else if (current.mode === 'live') {
-          void this.liveEditor?.scrollToSlug(h.slug);
+          void this.liveEditor?.scrollToSlug(h.slug, index);
         } else {
           this.sourceEditor?.scrollToLine(h.line);
         }
       });
       frag.append(btn);
-    }
+    });
     this.sidebarBody.replaceChildren(frag);
   }
 

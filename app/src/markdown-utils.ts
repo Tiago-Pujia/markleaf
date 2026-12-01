@@ -264,6 +264,17 @@ export function extractHeadings(markdown: string): HeadingItem[] {
   return headings;
 }
 
+export function scrollContainerToElement(container: HTMLElement, target: HTMLElement): void {
+  if (typeof container.scrollTo === 'function') {
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const nextTop = container.scrollTop + (targetRect.top - containerRect.top) - 16;
+    container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    return;
+  }
+  target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+}
+
 export function computeStats(markdown: string): DocumentStats {
   const trimmed = markdown.trim();
   if (!trimmed) {

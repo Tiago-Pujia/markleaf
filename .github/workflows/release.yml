@@ -69,11 +69,8 @@ jobs:
             target: ''
             args: ''
           - platform: macos-latest
-            target: aarch64-apple-darwin
-            args: '--target aarch64-apple-darwin'
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            args: '--target x86_64-apple-darwin'
+            target: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            args: '--target universal-apple-darwin'
 
     steps:
       - name: Checkout repository
@@ -184,6 +181,7 @@ jobs:
             "arch=('x86_64')" \
             "license=('MIT')" \
             "depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator')" \
+            "options=('!debug')" \
             "source=('markleaf' 'markleaf.desktop' 'icon-32.png' 'icon-64.png' 'icon-128.png' 'icon-256.png' 'icon-512.png')" \
             "sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')" \
             '' \

@@ -3,7 +3,9 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import {
   defaultAltFromPath,
   formatImageMarkdown,
+  getCachedLocalImageUrl,
   inferImageMime,
+  invalidateLocalImageCache,
   isImageFilePath,
   isSafeImageSrc,
   makeRelativeImagePath,
@@ -110,5 +112,40 @@ describe('image-utils', () => {
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(onOpenLocalLink).toHaveBeenCalledWith('./guia.md', 'seccion', '/home/tiago/notas/readme.md');
+  });
+
+  it('invalidates cached local image URLs matching modified image filenames', async () => {
+    const createObjectUrlSpy = vi.fn(() => 'blob:tauri://localhost/mock-image-cache');
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectUrlSpy,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    });
+
+    const mockBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
+    mockIPC((cmd) => {
+      if (cmd === 'read_local_image') {
+        return mockBytes;
+      }
+      throw new Error(`Unexpected IPC: ${cmd}`);
+    });
+
+    await resolveLocalImageUrl('./diagrama.png', '/home/tiago/notas/doc.md');
+    expect(getCachedLocalImageUrl('./diagrama.png', '/home/tiago/notas/doc.md')).toBe(
+      'blob:tauri://localhost/mock-image-cache',
+    );
+
+    expect(invalidateLocalImageCache(['/home/tiago/notas/otro.png'])).toBe(false);
+    expect(getCachedLocalImageUrl('./diagrama.png', '/home/tiago/notas/doc.md')).toBe(
+      'blob:tauri://localhost/mock-image-cache',
+    );
+
+    expect(invalidateLocalImageCache(['/home/tiago/notas/diagrama.png'])).toBe(true);
+    expect(getCachedLocalImageUrl('./diagrama.png', '/home/tiago/notas/doc.md')).toBeNull();
   });
 });

@@ -199,6 +199,10 @@ export class LiveEditor {
   setBasePath(basePath: string | null): void {
     if (this.basePath === basePath) return;
     this.basePath = basePath;
+    this.refreshImages();
+  }
+
+  refreshImages(): void {
     for (const refresh of this.imageRefreshers) {
       refresh();
     }

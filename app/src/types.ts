@@ -2,6 +2,7 @@ export type ThemeMode = 'system' | 'light' | 'dark' | 'glass-dark' | 'glass-ligh
 export type ViewMode = 'reader' | 'live' | 'source';
 export type FontFamily = 'sans' | 'serif' | 'mono';
 export type SidebarTab = 'files' | 'outline';
+export type ExternalFileChange = 'modified' | 'deleted' | null;
 
 export interface TabDocument {
   id: string;
@@ -10,8 +11,15 @@ export interface TabDocument {
   content: string;
   savedContent: string;
   dirty: boolean;
+  externalChange: ExternalFileChange;
   mode: ViewMode;
   scrollTop: number;
+}
+
+export interface FsWatchEvent {
+  changedFiles: string[];
+  changedImages: string[];
+  folderChanged: boolean;
 }
 
 export interface TreeNode {

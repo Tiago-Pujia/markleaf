@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import type { ThemeMode, TreeNode } from './types';
+import type { FsWatchEvent, ThemeMode, TreeNode } from './types';
 
 export interface CliStartup {
   files: string[];
@@ -15,6 +16,28 @@ export function isTauriRuntime(): boolean {
 
 export async function readMarkdownFile(path: string): Promise<string> {
   return invoke<string>('read_markdown_file', { path });
+}
+
+export async function fileExists(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  return invoke<boolean>('file_exists', { path });
+}
+
+export async function setWatchedFiles(paths: string[]): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>('set_watched_files', { paths });
+}
+
+export async function setWatchedFolder(root: string | null): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>('set_watched_folder', { root });
+}
+
+export async function onFsWatchEvent(handler: (event: FsWatchEvent) => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<FsWatchEvent>('fs-watch-event', (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function resolveLocalMarkdownPath(

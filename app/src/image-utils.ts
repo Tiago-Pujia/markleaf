@@ -156,6 +156,37 @@ export function getCachedLocalImageUrl(src: string, basePath: string | null): st
   return resolvedUrlCache.get(makeCacheKey(src, basePath)) ?? null;
 }
 
+function basenameLower(rawPath: string): string {
+  const clean = normalizeImageHref(rawPath).split(/[?#]/)[0] ?? '';
+  const parts = clean.split(/[\\/]/);
+  return (parts[parts.length - 1] ?? '').toLowerCase();
+}
+
+export function invalidateLocalImageCache(changedPaths?: string[]): boolean {
+  if (resolvedUrlCache.size === 0) return false;
+
+  if (!changedPaths || changedPaths.length === 0) {
+    for (const blobUrl of resolvedUrlCache.values()) {
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+    }
+    resolvedUrlCache.clear();
+    return true;
+  }
+
+  const changedNames = new Set(changedPaths.map(basenameLower).filter(Boolean));
+  let removed = false;
+  for (const [key, blobUrl] of resolvedUrlCache.entries()) {
+    const sepIdx = key.indexOf('::');
+    const srcPart = sepIdx === -1 ? key : key.slice(sepIdx + 2);
+    if (changedNames.has(basenameLower(srcPart))) {
+      resolvedUrlCache.delete(key);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      removed = true;
+    }
+  }
+  return removed;
+}
+
 export async function resolveLocalImageUrl(
   src: string,
   basePath: string | null,

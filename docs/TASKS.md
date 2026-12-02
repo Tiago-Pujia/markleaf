@@ -33,6 +33,7 @@ Backlog único del proyecto.
 | `FEAT-RECENT-001` | Lista de archivos y carpetas recientes | `READY` | `CORE-MVP-001` | Persistir últimas rutas abiertas (sin contenido en DB) accesibles desde estado inicial o paleta rápida. |
 | `FEAT-CLOSE-GUARD-001` | Confirmación al cerrar ventana con pestañas sin guardar | `READY` | `CORE-MVP-001` | Interceptar `onCloseRequested` en Tauri si alguna pestaña tiene `dirty === true`. |
 | `FEAT-PRINT-001` | Impresión y exportación limpia a HTML / PDF del sistema | `TODO` | `E2E-TAURI-001` | Estilos `@media print` para imprimir desde modo Lectura sin barras ni controles. |
+| `FEAT-LIVE-RELOAD-001` | Visualización y recarga en tiempo real ante cambios externos en disco | `DONE` | `CORE-MVP-001` | Implementado en `watcher.rs` (`notify`), `lib.rs`, `tauri-bridge.ts`, `file-sync.ts`, `main.ts` y `app.css`; verificado con `npm test` (22/22 PASS), `npm run build` PASS y `cargo test` (7/7 PASS). |
 
 ---
 

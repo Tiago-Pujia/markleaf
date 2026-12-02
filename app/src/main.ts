@@ -6,28 +6,38 @@ import type { FormatAction, LiveEditor } from './live-editor';
 import {
   defaultAltFromPath,
   formatImageMarkdown,
+  invalidateLocalImageCache,
   isImageFilePath,
   isSafeImageSrc,
   makeRelativeImagePath,
   normalizeImageHref,
 } from './image-utils';
+import {
+  captureScrollSnapshot,
+  computeRestoredScrollTop,
+  reconcileDiskUpdate,
+} from './file-sync';
 import { computeStats, extractHeadings } from './markdown-utils';
 import { ReaderView } from './reader-view';
 import type { SourceEditor } from './source-editor';
 import {
   closeWindow,
   createMarkdownFile,
+  fileExists,
   getCliStartup,
   isTauriRuntime,
   listFolderTree,
   minimizeWindow,
   onDragDropFiles,
+  onFsWatchEvent,
   pickFolder,
   pickImageFile,
   pickMarkdownFiles,
   pickSavePath,
   readMarkdownFile,
   resolveLocalMarkdownPath,
+  setWatchedFiles,
+  setWatchedFolder,
   setWindowGlass,
   syncWindowMaximized,
   toggleMaximizeWindow,
@@ -42,7 +52,15 @@ import {
   resolveEffectiveDark,
   watchSystemColorScheme,
 } from './theme';
-import type { AppSettings, FontFamily, TabDocument, ThemeMode, TreeNode, ViewMode } from './types';
+import type {
+  AppSettings,
+  FontFamily,
+  FsWatchEvent,
+  TabDocument,
+  ThemeMode,
+  TreeNode,
+  ViewMode,
+} from './types';
 import { WELCOME_MARKDOWN } from './welcome';
 
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
@@ -81,9 +99,15 @@ class MarkleafApp {
   private liveEditorPromise: Promise<LiveEditor> | null = null;
   private sourceEditor: SourceEditor | null = null;
   private sourceEditorPromise: Promise<SourceEditor> | null = null;
+  private diskSyncQueues = new Map<string, Promise<void>>();
+  private transientStatusTimer: number | null = null;
 
   // DOM references
   private tablistEl = document.getElementById('tablist')!;
+  private externalBanner = document.getElementById('external-banner')!;
+  private externalBannerMsg = document.getElementById('external-banner-msg')!;
+  private externalBannerPrimary = document.getElementById('external-banner-primary') as HTMLButtonElement;
+  private externalBannerSecondary = document.getElementById('external-banner-secondary') as HTMLButtonElement;
   private readerPane = document.getElementById('reader-view')!;
   private livePane = document.getElementById('live-view')!;
   private sourcePane = document.getElementById('source-view')!;
@@ -194,6 +218,9 @@ class MarkleafApp {
     void syncWindowMaximized((maximized) => {
       document.documentElement.classList.toggle('is-maximized', maximized);
     });
+    void onFsWatchEvent((event) => {
+      void this.handleFsWatchEvent(event);
+    });
 
     const startup = await getCliStartup();
     if (startup.folder) {
@@ -218,6 +245,7 @@ class MarkleafApp {
       content: WELCOME_MARKDOWN,
       savedContent: WELCOME_MARKDOWN,
       dirty: false,
+      externalChange: null,
       mode: 'reader',
       scrollTop: 0,
     };
@@ -235,6 +263,7 @@ class MarkleafApp {
       content: '',
       savedContent: '',
       dirty: false,
+      externalChange: null,
       mode: 'live',
       scrollTop: 0,
     };
@@ -249,7 +278,7 @@ class MarkleafApp {
   private async activateTab(tabId: string): Promise<void> {
     const prev = this.getActiveTab();
     if (prev && prev.id !== tabId) {
-      prev.scrollTop = this.getActivePane(prev.mode).scrollTop;
+      prev.scrollTop = this.getScrollContainer(prev.mode).scrollTop;
     }
 
     const next = this.tabs.find((t) => t.id === tabId);
@@ -259,16 +288,17 @@ class MarkleafApp {
     this.renderTabs();
     await this.syncEditorsToTab(next);
     this.updateViewModeUI(next.mode);
+    this.syncExternalBanner(next);
     this.updateStatusBar(next);
     this.renderSidebar();
 
-    const pane = this.getActivePane(next.mode);
+    const pane = this.getScrollContainer(next.mode);
     pane.scrollTop = next.scrollTop;
   }
 
-  private getActivePane(mode: ViewMode): HTMLElement {
+  private getScrollContainer(mode: ViewMode): HTMLElement {
     if (mode === 'reader') return this.readerPane;
-    if (mode === 'source') return this.sourcePane;
+    if (mode === 'source') return this.sourceEditor?.getScrollElement() ?? this.sourcePane;
     return this.livePane;
   }
 
@@ -327,7 +357,7 @@ class MarkleafApp {
     if (!tab || tab.mode !== origin) return;
     tab.content = nextContent;
     const wasDirty = tab.dirty;
-    tab.dirty = tab.content !== tab.savedContent;
+    tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
 
     if (wasDirty !== tab.dirty) {
       this.renderTabs();
@@ -367,10 +397,12 @@ class MarkleafApp {
         content,
         savedContent: content,
         dirty: false,
+        externalChange: null,
         mode: 'reader',
         scrollTop: 0,
       };
       this.tabs.push(tab);
+      this.syncWatchedFiles();
       await this.activateTab(tab.id);
     } catch (err) {
       window.alert(String(err));
@@ -396,7 +428,229 @@ class MarkleafApp {
     this.folderRoot = folder;
     this.expandedDirs.clear();
     this.folderTree = await listFolderTree(folder);
+    void setWatchedFolder(folder);
     this.renderSidebar();
+  }
+
+  private syncWatchedFiles(): void {
+    const paths = this.tabs
+      .map((t) => t.path)
+      .filter((p): p is string => Boolean(p));
+    void setWatchedFiles(paths);
+  }
+
+  private async handleFsWatchEvent(event: FsWatchEvent): Promise<void> {
+    if (event.changedFiles.length > 0) {
+      const changedSet = new Set(event.changedFiles);
+      for (const tab of this.tabs) {
+        if (tab.path && changedSet.has(tab.path)) {
+          this.scheduleDiskSync(tab);
+        }
+      }
+    }
+
+    if (event.changedImages.length > 0) {
+      const invalidated = invalidateLocalImageCache(event.changedImages);
+      if (invalidated) {
+        const active = this.getActiveTab();
+        if (active?.mode === 'reader') {
+          await this.applyExternalContentToActiveView(active);
+        } else if (active?.mode === 'live') {
+          this.liveEditor?.refreshImages();
+        }
+      }
+    }
+
+    if (event.folderChanged && this.folderRoot) {
+      try {
+        this.folderTree = await listFolderTree(this.folderRoot);
+        if (this.settings.sidebarOpen && this.settings.sidebarTab === 'files') {
+          this.renderFileTree();
+        }
+      } catch {
+        // Ignore transient errors if the root folder was temporarily unavailable
+      }
+    }
+  }
+
+  private scheduleDiskSync(tab: TabDocument): void {
+    const prev = this.diskSyncQueues.get(tab.id) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(() => this.syncTabWithDisk(tab));
+    this.diskSyncQueues.set(tab.id, next);
+  }
+
+  private async readDiskContentWithRetry(path: string): Promise<{ missing: boolean; content: string | null }> {
+    try {
+      return { missing: false, content: await readMarkdownFile(path) };
+    } catch {
+      const existsNow = await fileExists(path);
+      if (!existsNow) {
+        await new Promise((resolve) => window.setTimeout(resolve, 150));
+        if (!(await fileExists(path))) {
+          return { missing: true, content: null };
+        }
+      } else {
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
+      }
+
+      try {
+        return { missing: false, content: await readMarkdownFile(path) };
+      } catch {
+        const existsRetry = await fileExists(path);
+        return { missing: !existsRetry, content: null };
+      }
+    }
+  }
+
+  private async syncTabWithDisk(tab: TabDocument): Promise<void> {
+    if (!tab.path || !this.tabs.includes(tab)) return;
+    const targetPath = tab.path;
+    const { missing, content: diskContent } = await this.readDiskContentWithRetry(targetPath);
+
+    if (!this.tabs.includes(tab) || tab.path !== targetPath) return;
+    if (!missing && diskContent === null) return;
+
+    const action = reconcileDiskUpdate(tab, missing ? null : diskContent);
+    if (action.kind === 'noop') return;
+
+    const isActive = tab.id === this.activeTabId;
+
+    if (action.kind === 'mark-clean') {
+      tab.savedContent = action.content;
+      tab.dirty = false;
+      tab.externalChange = null;
+      this.renderTabs();
+      if (isActive) {
+        this.syncExternalBanner(tab);
+        this.updateStatusBar(tab);
+      }
+      return;
+    }
+
+    if (action.kind === 'reload') {
+      const hadBannerOrDirty = tab.dirty || tab.externalChange !== null;
+      tab.content = action.content;
+      tab.savedContent = action.content;
+      tab.dirty = false;
+      tab.externalChange = null;
+      if (hadBannerOrDirty) {
+        this.renderTabs();
+      }
+      if (isActive) {
+        await this.applyExternalContentToActiveView(tab);
+        this.syncExternalBanner(tab);
+        this.updateStatusBar(tab);
+        this.showTransientStatus('Actualizado desde disco');
+        if (this.settings.sidebarOpen && this.settings.sidebarTab === 'outline') {
+          this.renderSidebar();
+        }
+      }
+      return;
+    }
+
+    if (action.kind === 'conflict') {
+      if (tab.externalChange !== 'modified') {
+        tab.externalChange = 'modified';
+        this.renderTabs();
+      }
+      if (isActive) {
+        this.syncExternalBanner(tab);
+      }
+      return;
+    }
+
+    if (action.kind === 'deleted') {
+      tab.externalChange = 'deleted';
+      tab.dirty = true;
+      this.renderTabs();
+      if (isActive) {
+        this.syncExternalBanner(tab);
+        this.updateStatusBar(tab);
+      }
+    }
+  }
+
+  private async applyExternalContentToActiveView(tab: TabDocument): Promise<void> {
+    const scroller = this.getScrollContainer(tab.mode);
+    const prevScroll = captureScrollSnapshot(scroller);
+
+    if (tab.mode === 'reader') {
+      await this.readerView.render(tab.content, tab.path);
+    } else if (tab.mode === 'live') {
+      const live = await this.ensureLiveEditor(tab.content, tab.path);
+      live.setBasePath(tab.path);
+      await live.setMarkdown(tab.content);
+    } else {
+      const source = await this.ensureSourceEditor();
+      source.setValue(tab.content, true);
+    }
+
+    const updatedScroller = this.getScrollContainer(tab.mode);
+    updatedScroller.scrollTop = computeRestoredScrollTop(
+      prevScroll,
+      updatedScroller.scrollHeight,
+      updatedScroller.clientHeight,
+    );
+  }
+
+  private async reloadActiveTabFromDisk(): Promise<void> {
+    const tab = this.getActiveTab();
+    if (!tab?.path) return;
+    try {
+      const content = await readMarkdownFile(tab.path);
+      tab.content = content;
+      tab.savedContent = content;
+      tab.dirty = false;
+      tab.externalChange = null;
+      this.renderTabs();
+      await this.applyExternalContentToActiveView(tab);
+      this.syncExternalBanner(tab);
+      this.updateStatusBar(tab);
+      this.showTransientStatus('Recargado desde disco');
+      if (this.settings.sidebarOpen && this.settings.sidebarTab === 'outline') {
+        this.renderSidebar();
+      }
+    } catch (err) {
+      window.alert(String(err));
+    }
+  }
+
+  private syncExternalBanner(tab: TabDocument | undefined): void {
+    if (!tab || !tab.externalChange) {
+      this.externalBanner.hidden = true;
+      this.externalBanner.removeAttribute('data-kind');
+      return;
+    }
+
+    this.externalBanner.hidden = false;
+    this.externalBanner.setAttribute('data-kind', tab.externalChange);
+
+    if (tab.externalChange === 'deleted') {
+      this.externalBannerMsg.textContent = 'Este archivo fue movido o eliminado del disco.';
+      this.externalBannerPrimary.textContent = 'Guardar de nuevo';
+      this.externalBannerSecondary.textContent = 'Ocultar aviso';
+    } else {
+      this.externalBannerMsg.textContent =
+        'El archivo cambió en el disco y tenés modificaciones sin guardar.';
+      this.externalBannerPrimary.textContent = 'Recargar desde disco';
+      this.externalBannerSecondary.textContent = 'Conservar cambios';
+    }
+  }
+
+  private showTransientStatus(message: string): void {
+    if (this.transientStatusTimer !== null) {
+      window.clearTimeout(this.transientStatusTimer);
+    }
+    this.statusDirty.textContent = message;
+    this.transientStatusTimer = window.setTimeout(() => {
+      this.transientStatusTimer = null;
+      const active = this.getActiveTab();
+      if (active) {
+        this.statusDirty.textContent = active.dirty ? '● Sin guardar' : 'Guardado';
+      }
+    }, 2200);
   }
 
   private async saveActiveTab(forceDialog = false): Promise<void> {
@@ -421,11 +675,14 @@ class MarkleafApp {
       tab.title = basename(targetPath);
       tab.savedContent = tab.content;
       tab.dirty = false;
+      tab.externalChange = null;
+      this.syncWatchedFiles();
       this.liveEditor?.setBasePath(tab.path);
       if (tab.mode === 'reader') {
         await this.readerView.render(tab.content, tab.path);
       }
       this.renderTabs();
+      this.syncExternalBanner(tab);
       this.updateStatusBar(tab);
       if (this.folderRoot) {
         this.folderTree = await listFolderTree(this.folderRoot);
@@ -447,6 +704,8 @@ class MarkleafApp {
     }
 
     this.tabs.splice(idx, 1);
+    this.diskSyncQueues.delete(tabId);
+    this.syncWatchedFiles();
     if (this.tabs.length === 0) {
       this.createBlankTab();
       return;
@@ -479,10 +738,13 @@ class MarkleafApp {
       label.textContent = tab.title;
       btn.append(label);
 
-      if (tab.dirty) {
+      if (tab.dirty || tab.externalChange !== null) {
         const dot = document.createElement('span');
-        dot.className = 'tab-dirty';
-        dot.setAttribute('aria-label', 'Sin guardar');
+        dot.className = tab.externalChange ? 'tab-dirty is-conflict' : 'tab-dirty';
+        dot.setAttribute(
+          'aria-label',
+          tab.externalChange ? 'Cambio externo pendiente' : 'Sin guardar',
+        );
         btn.append(dot);
       }
 
@@ -664,7 +926,9 @@ class MarkleafApp {
 
   private updateStatusBar(tab: TabDocument): void {
     this.statusPath.textContent = tab.path ?? tab.title;
-    this.statusDirty.textContent = tab.dirty ? '● Sin guardar' : 'Guardado';
+    if (this.transientStatusTimer === null) {
+      this.statusDirty.textContent = tab.dirty ? '● Sin guardar' : 'Guardado';
+    }
     const stats = computeStats(tab.content);
     this.statusStats.textContent = `${stats.words} palabras · ${stats.chars} car. · ${stats.readingMinutes} min lectura`;
   }
@@ -741,6 +1005,24 @@ class MarkleafApp {
     document.getElementById('btn-save')!.addEventListener('click', () => void this.saveActiveTab(false));
     this.btnZen.addEventListener('click', () => this.toggleZenMode());
     this.btnNewInFolder.addEventListener('click', () => void this.createNewFileInFolder());
+
+    this.externalBannerPrimary.addEventListener('click', () => {
+      const tab = this.getActiveTab();
+      if (!tab) return;
+      if (tab.externalChange === 'deleted') {
+        void this.saveActiveTab(false);
+      } else if (tab.externalChange === 'modified') {
+        void this.reloadActiveTabFromDisk();
+      }
+    });
+
+    this.externalBannerSecondary.addEventListener('click', () => {
+      const tab = this.getActiveTab();
+      if (!tab) return;
+      tab.externalChange = null;
+      this.syncExternalBanner(tab);
+      this.renderTabs();
+    });
 
     this.sideTabFiles.addEventListener('click', () => {
       this.settings.sidebarTab = 'files';

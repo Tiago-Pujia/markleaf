@@ -113,17 +113,31 @@ export class SourceEditor {
     });
   }
 
-  setValue(markdownText: string): void {
+  setValue(markdownText: string, preserveSelection = false): void {
     const current = this.view.state.doc.toString();
     if (current === markdownText) return;
+    const prevSel = this.view.state.selection.main;
+    const maxPos = markdownText.length;
     this.suppressChange = true;
     try {
       this.view.dispatch({
         changes: { from: 0, to: current.length, insert: markdownText },
+        ...(preserveSelection
+          ? {
+              selection: {
+                anchor: Math.min(prevSel.anchor, maxPos),
+                head: Math.min(prevSel.head, maxPos),
+              },
+            }
+          : {}),
       });
     } finally {
       this.suppressChange = false;
     }
+  }
+
+  getScrollElement(): HTMLElement {
+    return this.view.scrollDOM;
   }
 
   getValue(): string {

@@ -1,3 +1,5 @@
+mod watcher;
+
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,14 +25,14 @@ pub struct CliStartup {
     folder: Option<String>,
 }
 
-const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".next", ".venv"];
-const MAX_TREE_DEPTH: usize = 6;
+pub(crate) const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".next", ".venv"];
+pub(crate) const MAX_TREE_DEPTH: usize = 6;
 const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico", "jfif",
 ];
 
-fn is_supported_image_file(path: &Path) -> bool {
+pub(crate) fn is_supported_image_file(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
@@ -203,7 +205,7 @@ fn resolve_local_markdown_target(target: &str, base_path: Option<&str>) -> Resul
     Err(format!("No se encontró el archivo '{unwrapped}'."))
 }
 
-fn is_markdown_file(path: &Path) -> bool {
+pub(crate) fn is_markdown_file(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
@@ -268,6 +270,27 @@ fn scan_directory(dir: &Path, depth: usize) -> Vec<TreeNode> {
 #[tauri::command]
 fn read_markdown_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|err| format!("No se pudo leer '{path}': {err}"))
+}
+
+#[tauri::command]
+fn file_exists(path: String) -> bool {
+    Path::new(&path).is_file()
+}
+
+#[tauri::command]
+fn set_watched_files(
+    watcher: tauri::State<'_, watcher::WatchManager>,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    watcher.set_watched_files(paths)
+}
+
+#[tauri::command]
+fn set_watched_folder(
+    watcher: tauri::State<'_, watcher::WatchManager>,
+    root: Option<String>,
+) -> Result<(), String> {
+    watcher.set_watched_folder(root)
 }
 
 #[tauri::command]
@@ -399,6 +422,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            app.manage(watcher::WatchManager::new(app.handle().clone()));
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
                 if let Some(icon) = app.default_window_icon() {
@@ -409,13 +433,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             read_markdown_file,
+            file_exists,
             resolve_local_markdown_path,
             read_local_image,
             write_markdown_file,
             create_markdown_file,
             list_folder_tree,
             get_cli_startup,
-            set_window_glass
+            set_window_glass,
+            set_watched_files,
+            set_watched_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

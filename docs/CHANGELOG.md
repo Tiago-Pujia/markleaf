@@ -2,6 +2,10 @@
 
 Una línea por cambio relevante, ordenado por fecha.
 
+## 2026-12-02
+
+- **Visualización y recarga en tiempo real de archivos y carpetas (`FEAT-LIVE-RELOAD-001`):** añadido módulo Rust [`app/src-tauri/src/watcher.rs`](../app/src-tauri/src/watcher.rs) con `notify` (observación por directorio padre para soportar guardados atómicos, exclusión de `SKIP_DIRS`/ocultos y debounce de 120–350 ms), comandos `set_watched_files`, `set_watched_folder` y `file_exists` en [`lib.rs`](../app/src-tauri/src/lib.rs), evento `fs-watch-event` hacia [`tauri-bridge.ts`](../app/src/tauri-bridge.ts), lógica pura en [`file-sync.ts`](../app/src/file-sync.ts), recarga automática con preservación de scroll (y seguimiento al final en archivos en crecimiento), invalidación de caché de imágenes locales modificadas, actualización en vivo del árbol de carpeta lateral y banner de conflicto/eliminación cuando hay cambios sin guardar.
+
 ## 2026-12-01
 
 - **Navegación por esquema y anclas `#` en Modo Editor:** configurado `headingIdGenerator` de Milkdown con `slugifyHeading`, agregado fallback por índice/slug y scroll directo sobre el contenedor en [`LiveEditor`](../app/src/live-editor.ts) y [`ReaderView`](../app/src/reader-view.ts), más soporte de clic en enlaces internos `#seccion` (`Ctrl/Cmd+clic` para URLs externas) dentro del editor en vivo.

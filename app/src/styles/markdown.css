@@ -177,6 +177,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-muted);
+  user-select: none;
 }
 
 .code-copy-btn {

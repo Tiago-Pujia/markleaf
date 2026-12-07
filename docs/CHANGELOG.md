@@ -2,6 +2,10 @@
 
 Una línea por cambio relevante, ordenado por fecha.
 
+## 2026-12-07
+
+- **Copia en texto plano (`Ctrl+C` / `Ctrl+X` sin estilos):** añadida utilidad `writePlainTextClipboard` en [`markdown-utils.ts`](../app/src/markdown-utils.ts) e intercepción de `copy`/`cut` en [`ReaderView`](../app/src/reader-view.ts) y [`LiveEditor`](../app/src/live-editor.ts) para escribir únicamente `text/plain` en el portapapeles (sin `text/html` ni estilos CSS), junto con `user-select: none` en `.code-block-header` en [`markdown.css`](../app/src/styles/markdown.css).
+
 ## 2026-12-02
 
 - **Visualización y recarga en tiempo real de archivos y carpetas (`FEAT-LIVE-RELOAD-001`):** añadido módulo Rust [`app/src-tauri/src/watcher.rs`](../app/src-tauri/src/watcher.rs) con `notify` (observación por directorio padre para soportar guardados atómicos, exclusión de `SKIP_DIRS`/ocultos y debounce de 120–350 ms), comandos `set_watched_files`, `set_watched_folder` y `file_exists` en [`lib.rs`](../app/src-tauri/src/lib.rs), evento `fs-watch-event` hacia [`tauri-bridge.ts`](../app/src/tauri-bridge.ts), lógica pura en [`file-sync.ts`](../app/src/file-sync.ts), recarga automática con preservación de scroll (y seguimiento al final en archivos en crecimiento), invalidación de caché de imágenes locales modificadas, actualización en vivo del árbol de carpeta lateral y banner de conflicto/eliminación cuando hay cambios sin guardar.

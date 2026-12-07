@@ -45,4 +45,60 @@ describe('LiveEditor navigation', () => {
 
     await editor.destroy();
   });
+
+  it('copies and cuts formatted content as plain text without HTML styles', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const editor = new LiveEditor({
+      container,
+      initialMarkdown: 'Hola **mundo** *cruel*.',
+      onChange: () => {},
+    });
+
+    await editor.focus();
+
+    const prose = container.querySelector<HTMLElement>('.ProseMirror')!;
+    const p = prose.querySelector('p')!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const copyStore = new Map<string, string>([['text/html', '<b>stale</b>']]);
+    const copyEvent = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(copyEvent, 'clipboardData', {
+      value: {
+        clearData: () => copyStore.clear(),
+        setData: (type: string, value: string) => copyStore.set(type, value),
+      },
+    });
+
+    prose.dispatchEvent(copyEvent);
+    expect(copyEvent.defaultPrevented).toBe(true);
+    expect(copyStore.get('text/plain')).toBe('Hola mundo cruel.');
+    expect(copyStore.has('text/html')).toBe(false);
+
+    const cutStore = new Map<string, string>([['text/html', '<b>stale</b>']]);
+    const cutEvent = new Event('cut', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(cutEvent, 'clipboardData', {
+      value: {
+        clearData: () => cutStore.clear(),
+        setData: (type: string, value: string) => cutStore.set(type, value),
+      },
+    });
+
+    prose.dispatchEvent(cutEvent);
+    expect(cutEvent.defaultPrevented).toBe(true);
+    expect(cutStore.get('text/plain')).toBe('Hola mundo cruel.');
+    expect(cutStore.has('text/html')).toBe(false);
+    expect(await editor.getMarkdown()).toBe('');
+
+    selection.removeAllRanges();
+    await editor.destroy();
+    container.remove();
+  });
 });

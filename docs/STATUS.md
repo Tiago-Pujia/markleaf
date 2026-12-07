@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-02 · Rama actual: `main` · Fase: `v0.1.3` (recarga en tiempo real `FEAT-LIVE-RELOAD-001`)
+Actualizado: 2026-12-07 · Rama actual: `main` · Fase: `v0.1.4` (copia en texto plano sin estilos en Lectura y Editor en vivo)
 
 Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente en [TASKS](TASKS.md).
 
@@ -16,7 +16,8 @@ Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente 
 - **Imágenes (`![alt](ruta)`):** soporte en **Lectura** (`ReaderView` + `markdown-utils.ts`) y **Editor en vivo** (`LiveEditor` NodeView sin mutar el Markdown), botón/diálogo **Imagen**, inserción por drag-and-drop, comando Rust `read_local_image` para rutas locales y ejemplo en `Bienvenida.md` (`/icon.svg`).
 - **Fidelidad GitHub en Lectura:** notas al pie (`[^1]`), navegación entre archivos `.md` por enlaces relativos (`resolve_local_markdown_path`), shortcodes `:emoji:` comunes, `<details>`/`<summary>`, `<sup>`/`<sub>` y `<mark>`.
 - **Recarga en tiempo real (`FEAT-LIVE-RELOAD-001`):** vigilancia nativa con `notify` (`watcher.rs`) sobre archivos abiertos y carpeta lateral (compatible con guardados atómicos), recarga automática con preservación/seguimiento de scroll, refresco de imágenes locales modificadas y banner de conflicto/eliminación cuando hay cambios sin guardar.
-- **Verificación local:** validados `npm test` (22/22), `npm run build` y `cargo test` (7/7); pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
+- **Copia en texto plano (`Ctrl+C` / `Ctrl+X`):** al copiar o cortar en **Lectura** y **Editor en vivo**, se escribe únicamente `text/plain` en el portapapeles sin arrastrar HTML ni estilos CSS (con `user-select: none` en `.code-block-header`).
+- **Verificación local:** validados `npm test` (25/25), `npm run build` y `cargo test` (7/7); pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
 
 ## Entornos
 

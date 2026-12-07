@@ -10,6 +10,7 @@ import {
   scrollContainerToElement,
   splitLinkAndHash,
   toggleTaskAtIndex,
+  writePlainTextClipboard,
 } from './markdown-utils';
 import { openExternalUrl } from './tauri-bridge';
 
@@ -76,6 +77,28 @@ export class ReaderView {
         this.onMarkdownChange(updated);
       }
     });
+
+    this.article.addEventListener('copy', this.handleCopy);
+    document.addEventListener('copy', this.handleDocumentCopy);
+  }
+
+  private readonly handleCopy = (event: ClipboardEvent): void => {
+    if (event.defaultPrevented || this.container.hidden) return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    const anchor = selection.anchorNode;
+    if (!anchor || !this.article.contains(anchor)) return;
+    writePlainTextClipboard(event, selection.toString());
+  };
+
+  private readonly handleDocumentCopy = (event: ClipboardEvent): void => {
+    if (!this.article.isConnected) return;
+    this.handleCopy(event);
+  };
+
+  destroy(): void {
+    this.article.removeEventListener('copy', this.handleCopy);
+    document.removeEventListener('copy', this.handleDocumentCopy);
   }
 
   async render(markdown: string, basePath: string | null = null): Promise<void> {

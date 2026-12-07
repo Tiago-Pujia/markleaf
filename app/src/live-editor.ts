@@ -25,14 +25,16 @@ import {
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
 import { gfm, insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
-import { $view, callCommand, getMarkdown, replaceAll } from '@milkdown/kit/utils';
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
+import { $prose, $view, callCommand, getMarkdown, replaceAll } from '@milkdown/kit/utils';
 import {
   getCachedLocalImageUrl,
   isRemoteOrInlineUrl,
   isSafeImageSrc,
   resolveLocalImageUrl,
 } from './image-utils';
-import { scrollContainerToElement, slugifyHeading } from './markdown-utils';
+import { scrollContainerToElement, slugifyHeading, writePlainTextClipboard } from './markdown-utils';
 import { openExternalUrl } from './tauri-bridge';
 
 export type FormatAction =
@@ -62,6 +64,57 @@ function normalizeAlerts(markdown: string): string {
     /^([ \t]*>[ \t]*)\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gm,
     '$1[!$2]',
   );
+}
+
+function extractSelectionPlainText(view: EditorView): string {
+  const { selection } = view.state;
+  if (selection.empty) return '';
+
+  const domSelection = window.getSelection();
+  if (
+    domSelection &&
+    !domSelection.isCollapsed &&
+    domSelection.anchorNode &&
+    view.dom.contains(domSelection.anchorNode) &&
+    (!domSelection.focusNode || view.dom.contains(domSelection.focusNode))
+  ) {
+    const domText = domSelection.toString();
+    if (domText) return domText;
+  }
+
+  const slice = selection.content();
+  return slice.content.textBetween(0, slice.content.size, '\n\n', (node) =>
+    node.type.name === 'hard_break' ? '\n' : (node.type.spec.leafText?.(node) ?? ''),
+  );
+}
+
+function createPlainTextCopyPlugin() {
+  return $prose(() => {
+    const handleCopyOrCut = (view: EditorView, event: Event): boolean => {
+      const clipboardEvent = event as ClipboardEvent;
+      const isCut = clipboardEvent.type === 'cut';
+      if (isCut && !view.editable) return false;
+      const text = extractSelectionPlainText(view);
+      if (!writePlainTextClipboard(clipboardEvent, text)) return false;
+
+      if (isCut) {
+        view.dispatch(
+          view.state.tr.deleteSelection().scrollIntoView().setMeta('uiEvent', 'cut'),
+        );
+      }
+      return true;
+    };
+
+    return new Plugin({
+      key: new PluginKey('MARKLEAF_PLAIN_TEXT_COPY'),
+      props: {
+        handleDOMEvents: {
+          copy: handleCopyOrCut,
+          cut: handleCopyOrCut,
+        },
+      },
+    });
+  });
 }
 
 export class LiveEditor {
@@ -189,6 +242,7 @@ export class LiveEditor {
       .use(gfm)
       .use(history)
       .use(clipboard)
+      .use(createPlainTextCopyPlugin())
       .use(listener)
       .use(cursor)
       .use(indent)

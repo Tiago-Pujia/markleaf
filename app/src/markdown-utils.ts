@@ -292,6 +292,17 @@ export function computeStats(markdown: string): DocumentStats {
   return { words, chars, readingMinutes };
 }
 
+/**
+ * Forces clipboard copy/cut events to store only `text/plain` so HTML/CSS styles are omitted.
+ */
+export function writePlainTextClipboard(event: ClipboardEvent, text: string): boolean {
+  if (!text || !event.clipboardData) return false;
+  event.preventDefault();
+  event.clipboardData.clearData?.();
+  event.clipboardData.setData('text/plain', text);
+  return true;
+}
+
 export function toggleTaskAtIndex(markdown: string, targetIndex: number, checked: boolean): string {
   const lines = markdown.split(/\r?\n/);
   let current = 0;

@@ -5,7 +5,9 @@ import {
   renderMarkdownToHtml,
   safeSetHTML,
   toggleTaskAtIndex,
+  writePlainTextClipboard,
 } from './markdown-utils';
+import { ReaderView } from './reader-view';
 import { WELCOME_MARKDOWN } from './welcome';
 
 describe('extractHeadings', () => {
@@ -161,5 +163,61 @@ describe('renderMarkdownToHtml & safeSetHTML', () => {
     expect(host.querySelector('code')?.textContent).toBe(':rocket:');
     expect(host.querySelector('a[href="docs/guia.md#inicio"]')?.textContent).toBe('Guía');
     expect(host.querySelector('details > summary')?.textContent).toBe('Detalles');
+  });
+});
+
+describe('plain-text copy', () => {
+  it('writePlainTextClipboard clears previous clipboard data and sets only text/plain', () => {
+    const store = new Map<string, string>([['text/html', '<b>styled</b>']]);
+    const clipboardData = {
+      clearData: () => store.clear(),
+      setData: (type: string, value: string) => store.set(type, value),
+      getData: (type: string) => store.get(type) ?? '',
+    };
+    const event = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+
+    const handled = writePlainTextClipboard(event, 'solo texto');
+    expect(handled).toBe(true);
+    expect(event.defaultPrevented).toBe(true);
+    expect(store.get('text/plain')).toBe('solo texto');
+    expect(store.has('text/html')).toBe(false);
+  });
+
+  it('ReaderView copies selected rich HTML as plain text only', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const view = new ReaderView({
+      container,
+      onMarkdownChange: () => {},
+    });
+
+    await view.render('# Título\n\nTexto con **negrita** y [enlace](https://example.com).');
+
+    const paragraph = container.querySelector('p')!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    const store = new Map<string, string>([['text/html', '<b>preexisting</b>']]);
+    const clipboardData = {
+      clearData: () => store.clear(),
+      setData: (type: string, value: string) => store.set(type, value),
+      getData: (type: string) => store.get(type) ?? '',
+    };
+    const copyEvent = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(copyEvent, 'clipboardData', { value: clipboardData });
+
+    paragraph.dispatchEvent(copyEvent);
+
+    expect(copyEvent.defaultPrevented).toBe(true);
+    expect(store.get('text/plain')).toBe('Texto con negrita y enlace.');
+    expect(store.has('text/html')).toBe(false);
+
+    selection.removeAllRanges();
+    view.destroy();
+    container.remove();
   });
 });

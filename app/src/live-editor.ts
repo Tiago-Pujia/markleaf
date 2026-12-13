@@ -7,7 +7,6 @@ import { cursor } from '@milkdown/kit/plugin/cursor';
 import { clipboard } from '@milkdown/kit/plugin/clipboard';
 import { history } from '@milkdown/kit/plugin/history';
 import { indent } from '@milkdown/kit/plugin/indent';
-import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
 import { trailing } from '@milkdown/kit/plugin/trailing';
 import {
   commonmark,
@@ -57,6 +56,7 @@ export interface LiveEditorOptions {
   initialMarkdown: string;
   basePath?: string | null;
   onChange: (nextMarkdown: string) => void;
+  onDirtyHint?: (maybeDirty: boolean) => void;
 }
 
 function normalizeAlerts(markdown: string): string {
@@ -119,19 +119,29 @@ function createPlainTextCopyPlugin() {
 
 export class LiveEditor {
   private readonly container: HTMLElement;
+  private readonly onChangeCallback: (nextMarkdown: string) => void;
+  private readonly onDirtyHintCallback?: (maybeDirty: boolean) => void;
   private editor: Editor | null = null;
   private readyPromise: Promise<void>;
-  private suppressChange = false;
+  private ready = false;
+  private destroyed = false;
+  private programmaticDepth = 0;
+  private docEpoch = 0;
+  private pendingChangeTimer: number | null = null;
+  private pendingHint = false;
+  private dirtySinceSync = false;
   private currentValue: string;
   private basePath: string | null;
   private imageRefreshers = new Set<() => void>();
 
   constructor(options: LiveEditorOptions) {
     this.container = options.container;
+    this.onChangeCallback = options.onChange;
+    this.onDirtyHintCallback = options.onDirtyHint;
     this.currentValue = options.initialMarkdown;
     this.basePath = options.basePath ?? null;
     this.container.addEventListener('click', this.handleContainerClick);
-    this.readyPromise = this.init(options.initialMarkdown, options.onChange);
+    this.readyPromise = this.init(options.initialMarkdown);
   }
 
   private readonly handleContainerClick = (event: MouseEvent): void => {
@@ -215,7 +225,61 @@ export class LiveEditor {
     });
   }
 
-  private async init(initialMarkdown: string, onChange: (next: string) => void): Promise<void> {
+  private cancelPendingChange(): void {
+    if (this.pendingChangeTimer !== null) {
+      window.clearTimeout(this.pendingChangeTimer);
+      this.pendingChangeTimer = null;
+    }
+  }
+
+  private readNormalizedMarkdown(): string {
+    if (!this.editor) return this.currentValue;
+    return normalizeAlerts(this.editor.action(getMarkdown()));
+  }
+
+  private scheduleChangeEmit(): void {
+    this.dirtySinceSync = true;
+    if (!this.pendingHint) {
+      this.pendingHint = true;
+      this.onDirtyHintCallback?.(true);
+    }
+    const epoch = this.docEpoch;
+    this.cancelPendingChange();
+    this.pendingChangeTimer = window.setTimeout(() => {
+      this.pendingChangeTimer = null;
+      if (this.destroyed || epoch !== this.docEpoch || !this.editor) return;
+      const hadPendingHint = this.pendingHint;
+      this.pendingHint = false;
+      const normalized = this.readNormalizedMarkdown();
+      if (normalized === this.currentValue) {
+        if (hadPendingHint) {
+          this.onDirtyHintCallback?.(false);
+        }
+        return;
+      }
+      this.currentValue = normalized;
+      this.onChangeCallback(normalized);
+    }, 60);
+  }
+
+  private createChangeTrackerPlugin() {
+    return $prose(() => {
+      return new Plugin({
+        key: new PluginKey('MARKLEAF_LIVE_CHANGE'),
+        view: () => ({
+          update: (view, prevState) => {
+            if (!this.ready || this.destroyed || this.programmaticDepth > 0 || !this.editor) {
+              return;
+            }
+            if (view.state.doc.eq(prevState.doc)) return;
+            this.scheduleChangeEmit();
+          },
+        }),
+      });
+    });
+  }
+
+  private async init(initialMarkdown: string): Promise<void> {
     this.editor = await Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, this.container);
@@ -228,14 +292,6 @@ export class LiveEditor {
             spellcheck: 'true',
           },
         }));
-
-        const listenerManager = ctx.get(listenerCtx);
-        listenerManager.markdownUpdated((_ctx, markdown, prevMarkdown) => {
-          const normalized = normalizeAlerts(markdown);
-          if (this.suppressChange || normalized === normalizeAlerts(prevMarkdown)) return;
-          this.currentValue = normalized;
-          onChange(normalized);
-        });
       })
       .use(commonmark)
       .use(this.createImageViewPlugin())
@@ -243,11 +299,12 @@ export class LiveEditor {
       .use(history)
       .use(clipboard)
       .use(createPlainTextCopyPlugin())
-      .use(listener)
+      .use(this.createChangeTrackerPlugin())
       .use(cursor)
       .use(indent)
       .use(trailing)
       .create();
+    this.ready = true;
   }
 
   setBasePath(basePath: string | null): void {
@@ -262,25 +319,47 @@ export class LiveEditor {
     }
   }
 
+  getMarkdownSync(): string {
+    this.cancelPendingChange();
+    this.pendingHint = false;
+    this.docEpoch++;
+    if (!this.editor || !this.ready || !this.dirtySinceSync) return this.currentValue;
+    const normalized = this.readNormalizedMarkdown();
+    this.currentValue = normalized;
+    this.dirtySinceSync = false;
+    return normalized;
+  }
+
   async setMarkdown(markdown: string): Promise<void> {
     await this.readyPromise;
-    if (!this.editor) return;
-    if (markdown === this.currentValue) return;
-    this.suppressChange = true;
+    if (this.destroyed || !this.editor) return;
+    this.cancelPendingChange();
+    this.pendingHint = false;
+    this.docEpoch++;
+
+    if (!this.dirtySinceSync && markdown === this.currentValue) {
+      return;
+    }
+    const currentDoc = this.readNormalizedMarkdown();
+    if (markdown === currentDoc) {
+      this.currentValue = markdown;
+      this.dirtySinceSync = false;
+      return;
+    }
+
+    this.programmaticDepth++;
     try {
       this.currentValue = markdown;
+      this.dirtySinceSync = false;
       this.editor.action(replaceAll(markdown, true));
     } finally {
-      window.setTimeout(() => {
-        this.suppressChange = false;
-      }, 0);
+      this.programmaticDepth--;
     }
   }
 
   async getMarkdown(): Promise<string> {
     await this.readyPromise;
-    if (!this.editor) return this.currentValue;
-    return normalizeAlerts(this.editor.action(getMarkdown()));
+    return this.getMarkdownSync();
   }
 
   async focus(): Promise<void> {
@@ -371,6 +450,10 @@ export class LiveEditor {
   }
 
   async destroy(): Promise<void> {
+    this.destroyed = true;
+    this.cancelPendingChange();
+    this.pendingHint = false;
+    this.docEpoch++;
     await this.readyPromise;
     this.container.removeEventListener('click', this.handleContainerClick);
     await this.editor?.destroy();

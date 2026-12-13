@@ -101,4 +101,42 @@ describe('LiveEditor navigation', () => {
     await editor.destroy();
     container.remove();
   });
+
+  it('flushes synchronous edits, suppresses stale debounce across setMarkdown, and accepts immediate post-reset edits', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const changes: string[] = [];
+    const dirtyHints: boolean[] = [];
+
+    const editor = new LiveEditor({
+      container,
+      initialMarkdown: '',
+      onChange: (next) => changes.push(next),
+      onDirtyHint: (dirty) => dirtyHints.push(dirty),
+    });
+
+    await editor.insertImage('foto.png', 'Foto');
+    expect(dirtyHints).toContain(true);
+
+    // Immediate synchronous read before debounce timer expires captures the edit
+    expect(editor.getMarkdownSync()).toContain('![Foto](foto.png)');
+
+    // Switching document immediately must not leak stale pre-switch onChange callbacks
+    const countBeforeSwitch = changes.length;
+    await editor.setMarkdown('# Documento 2');
+    await new Promise((r) => setTimeout(r, 120));
+    expect(changes.slice(countBeforeSwitch)).toEqual([]);
+
+    // User edit immediately after setMarkdown must still notify onChange cleanly
+    await editor.insertImage('nueva.png', 'Nueva');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(changes[changes.length - 1]).toContain('![Nueva](nueva.png)');
+
+    // Reverting back to '# Documento 2' must not be skipped after an edit
+    await editor.setMarkdown('# Documento 2');
+    expect(await editor.getMarkdown()).toBe('# Documento 2');
+
+    await editor.destroy();
+    container.remove();
+  });
 });

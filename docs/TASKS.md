@@ -34,6 +34,7 @@ Backlog único del proyecto.
 | `FEAT-CLOSE-GUARD-001` | Confirmación al cerrar ventana con pestañas sin guardar | `READY` | `CORE-MVP-001` | Interceptar `onCloseRequested` en Tauri si alguna pestaña tiene `dirty === true`. |
 | `FEAT-PRINT-001` | Impresión y exportación limpia a HTML / PDF del sistema | `TODO` | `E2E-TAURI-001` | Estilos `@media print` para imprimir desde modo Lectura sin barras ni controles. |
 | `FEAT-LIVE-RELOAD-001` | Visualización y recarga en tiempo real ante cambios externos en disco | `DONE` | `CORE-MVP-001` | Implementado en `watcher.rs` (`notify`), `lib.rs`, `tauri-bridge.ts`, `file-sync.ts`, `main.ts` y `app.css`; verificado con `npm test` (22/22 PASS), `npm run build` PASS y `cargo test` (7/7 PASS). |
+| `FEAT-SINGLE-INSTANCE-001` | Instancia única con apertura de nuevos archivos/carpetas en pestañas de la ventana existente | `DONE` | `CORE-MVP-001` | Implementado con `tauri-plugin-single-instance` en `Cargo.toml`, `lib.rs` (`parse_startup_args` + cola + enfoque), `tauri-bridge.ts` (`onSingleInstanceOpen`) y `main.ts`; verificado junto al fix de guardado en Editor con `npm test` (28/28 PASS), `npm run build` PASS y `cargo test` (8/8 PASS). |
 
 ---
 

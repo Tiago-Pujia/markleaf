@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-07 · Rama actual: `main` · Fase: `v0.1.4` (copia en texto plano sin estilos en Lectura y Editor en vivo)
+Actualizado: 2026-12-13 · Rama actual: `main` · Fase: `v0.1.4` (estabilidad de guardado en Editor en vivo + instancia única con pestañas)
 
 Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente en [TASKS](TASKS.md).
 
@@ -17,7 +17,8 @@ Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente 
 - **Fidelidad GitHub en Lectura:** notas al pie (`[^1]`), navegación entre archivos `.md` por enlaces relativos (`resolve_local_markdown_path`), shortcodes `:emoji:` comunes, `<details>`/`<summary>`, `<sup>`/`<sub>` y `<mark>`.
 - **Recarga en tiempo real (`FEAT-LIVE-RELOAD-001`):** vigilancia nativa con `notify` (`watcher.rs`) sobre archivos abiertos y carpeta lateral (compatible con guardados atómicos), recarga automática con preservación/seguimiento de scroll, refresco de imágenes locales modificadas y banner de conflicto/eliminación cuando hay cambios sin guardar.
 - **Copia en texto plano (`Ctrl+C` / `Ctrl+X`):** al copiar o cortar en **Lectura** y **Editor en vivo**, se escribe únicamente `text/plain` en el portapapeles sin arrastrar HTML ni estilos CSS (con `user-select: none` en `.code-block-header`).
-- **Verificación local:** validados `npm test` (25/25), `npm run build` y `cargo test` (7/7); pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
+- **Guardado sin reversiones e instancia única:** sincronización determinista del documento en [`LiveEditor`](../app/src/live-editor.ts) (`docEpoch` + `getMarkdownSync()`), guardado/sync protegidos contra carreras de disco en [`main.ts`](../app/src/main.ts) y [`file-sync.ts`](../app/src/file-sync.ts), más `tauri-plugin-single-instance` para abrir archivos/carpetas entrantes como nuevas pestañas en la ventana abierta.
+- **Verificación local:** validados `npm test` (28/28), `npm run build` y `cargo test` (8/8); pendiente validación interactiva en ventana nativa (`E2E-TAURI-001`).
 
 ## Entornos
 

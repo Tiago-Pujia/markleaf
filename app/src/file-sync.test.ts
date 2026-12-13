@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { computeRestoredScrollTop, reconcileDiskUpdate } from './file-sync';
+import {
+  computeRestoredScrollTop,
+  isTransientEmptyDiskRead,
+  reconcileDiskUpdate,
+  SELF_WRITE_ECHO_WINDOW_MS,
+  shouldIgnoreRecentSelfWrite,
+} from './file-sync';
 
 describe('file-sync', () => {
   it('reloads automatically when tab is clean and disk content changed', () => {
@@ -118,5 +124,24 @@ describe('file-sync', () => {
         500,
       ),
     ).toBe(200);
+  });
+
+  it('flags transient empty disk reads only when tab or saved content is non-empty', () => {
+    expect(isTransientEmptyDiskRead({ content: '# Texto', savedContent: '# Texto' }, '')).toBe(true);
+    expect(isTransientEmptyDiskRead({ content: '', savedContent: '# Anterior' }, '')).toBe(true);
+    expect(isTransientEmptyDiskRead({ content: '', savedContent: '' }, '')).toBe(false);
+    expect(isTransientEmptyDiskRead({ content: '# Texto', savedContent: '# Texto' }, '# Nuevo')).toBe(
+      false,
+    );
+  });
+
+  it('ignores matching self-write echo within the grace window but keeps real external changes', () => {
+    const recent = { content: '# Guardado', writtenAt: 1_000 };
+    expect(shouldIgnoreRecentSelfWrite(recent, '# Guardado', 1_500)).toBe(true);
+    expect(shouldIgnoreRecentSelfWrite(recent, '# Editado afuera', 1_500)).toBe(false);
+    expect(shouldIgnoreRecentSelfWrite(recent, null, 1_500)).toBe(false);
+    expect(
+      shouldIgnoreRecentSelfWrite(recent, '# Guardado', 1_000 + SELF_WRITE_ECHO_WINDOW_MS + 1),
+    ).toBe(false);
   });
 });

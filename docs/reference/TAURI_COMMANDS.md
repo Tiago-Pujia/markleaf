@@ -17,7 +17,7 @@ Referencia de los comandos expuestos por [`app/src-tauri/src/lib.rs`](../../app/
 | `write_markdown_file` | `{ path: string, content: string }` | `void` | Crea directorios padre si faltan y escribe el contenido completo al archivo. |
 | `create_markdown_file` | `{ path: string }` | `void` | Crea un archivo vacío; falla si `path` ya existe para evitar sobrescrituras. |
 | `list_folder_tree` | `{ root: string }` | `TreeNode[]` | Valida que `root` sea directorio y escanea recursivamente hasta `MAX_TREE_DEPTH = 6`, omitiendo ocultos y `SKIP_DIRS`, filtrando extensiones `md`, `markdown`, `mdx`, `txt`. |
-| `get_cli_startup` | `()` | `CliStartup` | Inspecciona `std::env::args().skip(1)` y separa archivos existentes y primera carpeta válida con rutas canonizadas cuando es posible. |
+| `get_cli_startup` | `()` | `CliStartup` | Parsea argumentos CLI iniciales (soportando URIs `file://` y canonización) y vacía cualquier payload de segunda instancia recibido antes de quedar listo el frontend. |
 | `set_window_glass` | `{ mode: string }` | `void` | Garantiza fondo RGBA transparente en el WebView y aplica o limpia efectos nativos de desenfoque (`Acrylic` en Windows, `HudWindow` en macOS) según el tema elegido. |
 
 ---
@@ -49,6 +49,7 @@ export interface FsWatchEvent {
 ## Eventos emitidos (Rust → Frontend)
 
 - `fs-watch-event`: emite `FsWatchEvent` debounced (120 ms inactivo / 350 ms máx.) cuando cambian archivos vigilados, imágenes locales en directorios vigilados o la estructura de `folderRoot`.
+- `single-instance-open`: emitido por `tauri-plugin-single-instance` con `CliStartup` (archivos resueltos contra `cwd` del segundo proceso o `file://`, más primera carpeta) mientras enfoca la ventana `"main"` existente. Si llega antes de `get_cli_startup`, se encola hasta ese llamado.
 
 ---
 

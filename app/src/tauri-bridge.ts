@@ -40,6 +40,15 @@ export async function onFsWatchEvent(handler: (event: FsWatchEvent) => void): Pr
   });
 }
 
+export async function onSingleInstanceOpen(
+  handler: (payload: CliStartup) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<CliStartup>('single-instance-open', (event) => {
+    handler(event.payload);
+  });
+}
+
 export async function resolveLocalMarkdownPath(
   target: string,
   basePath: string | null,

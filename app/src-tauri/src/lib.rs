@@ -3,7 +3,8 @@ mod watcher;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{window::Color, Manager};
+use std::sync::Mutex;
+use tauri::{window::Color, Emitter, Manager};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use tauri::window::{Effect, EffectsBuilder};
 #[cfg(target_os = "macos")]
@@ -18,11 +19,17 @@ pub struct TreeNode {
     children: Vec<TreeNode>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliStartup {
     files: Vec<String>,
     folder: Option<String>,
+}
+
+#[derive(Default)]
+struct StartupQueueState {
+    frontend_ready: Mutex<bool>,
+    pending: Mutex<Vec<CliStartup>>,
 }
 
 pub(crate) const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".next", ".venv"];
@@ -348,29 +355,74 @@ fn list_folder_tree(root: String) -> Result<Vec<TreeNode>, String> {
     Ok(scan_directory(&path, 0))
 }
 
-#[tauri::command]
-fn get_cli_startup() -> CliStartup {
+fn parse_startup_args<S: AsRef<str>>(args: &[S], base_dir: Option<&Path>) -> CliStartup {
     let mut files = Vec::new();
     let mut folder = None;
 
-    for arg in std::env::args().skip(1) {
-        let p = PathBuf::from(&arg);
-        if p.is_file() {
-            if let Ok(canon) = p.canonicalize() {
-                files.push(canon.to_string_lossy().into_owned());
-            } else {
-                files.push(arg);
+    for arg in args.iter().skip(1) {
+        let raw = arg.as_ref().trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let candidate = strip_file_scheme(raw).unwrap_or_else(|| raw.to_string());
+        let raw_path = expand_home(&candidate);
+        let resolved = if raw_path.is_relative() {
+            match base_dir {
+                Some(base) => base.join(&raw_path),
+                None => raw_path,
             }
-        } else if p.is_dir() && folder.is_none() {
-            if let Ok(canon) = p.canonicalize() {
-                folder = Some(canon.to_string_lossy().into_owned());
-            } else {
-                folder = Some(arg);
+        } else {
+            raw_path
+        };
+
+        if !resolved.exists() && candidate.starts_with('-') {
+            continue;
+        }
+
+        let canonical = resolved.canonicalize().unwrap_or(resolved);
+        let normalized = canonical.to_string_lossy().into_owned();
+
+        if canonical.is_file() {
+            if !files.contains(&normalized) {
+                files.push(normalized);
             }
+        } else if canonical.is_dir() && folder.is_none() {
+            folder = Some(normalized);
         }
     }
 
     CliStartup { files, folder }
+}
+
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+fn get_cli_startup(state: tauri::State<'_, StartupQueueState>) -> CliStartup {
+    let args: Vec<String> = std::env::args().collect();
+    let mut startup = parse_startup_args(&args, None);
+
+    let mut ready_guard = state.frontend_ready.lock().unwrap_or_else(|e| e.into_inner());
+    *ready_guard = true;
+
+    let mut pending_guard = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+    for queued in pending_guard.drain(..) {
+        for file in queued.files {
+            if !startup.files.contains(&file) {
+                startup.files.push(file);
+            }
+        }
+        if startup.folder.is_none() {
+            startup.folder = queued.folder;
+        }
+    }
+
+    startup
 }
 
 #[tauri::command]
@@ -419,6 +471,33 @@ fn set_window_glass(window: tauri::WebviewWindow, mode: String) -> Result<(), St
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(StartupQueueState::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            focus_main_window(app);
+
+            let base_dir = (!cwd.trim().is_empty()).then(|| Path::new(&cwd));
+            let payload = parse_startup_args(&args, base_dir);
+            if payload.files.is_empty() && payload.folder.is_none() {
+                return;
+            }
+
+            if let Some(state) = app.try_state::<StartupQueueState>() {
+                let ready = *state
+                    .frontend_ready
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if !ready {
+                    let mut pending = state
+                        .pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    pending.push(payload);
+                    return;
+                }
+            }
+
+            let _ = app.emit("single-instance-open", payload);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -547,6 +626,43 @@ mod tests {
         let resolved_md = resolve_local_markdown_target("./guia.md", Some(&base_str)).unwrap();
         assert_eq!(PathBuf::from(resolved_md), fs::canonicalize(&sibling_md).unwrap());
         assert!(resolve_local_markdown_target("./mi%20foto.png", Some(&base_str)).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_startup_args_with_file_uris_relative_cwd_and_folders() {
+        let dir = temp_dir("startup_args");
+        let docs_dir = dir.join("docs");
+        fs::create_dir_all(&docs_dir).unwrap();
+
+        let rel_md = dir.join("nota con espacio.md");
+        let sub_md = docs_dir.join("sub.md");
+        fs::write(&rel_md, "# Rel\n").unwrap();
+        fs::write(&sub_md, "# Sub\n").unwrap();
+
+        let args = vec![
+            "markleaf".to_string(),
+            "--existing-flag-ignored".to_string(),
+            "./nota con espacio.md".to_string(),
+            format!("file://{}", sub_md.to_string_lossy().replace(' ', "%20")),
+            "./nota con espacio.md".to_string(),
+            docs_dir.to_string_lossy().into_owned(),
+            dir.join("missing.md").to_string_lossy().into_owned(),
+        ];
+
+        let parsed = parse_startup_args(&args, Some(&dir));
+        assert_eq!(
+            parsed.files,
+            vec![
+                fs::canonicalize(&rel_md).unwrap().to_string_lossy().into_owned(),
+                fs::canonicalize(&sub_md).unwrap().to_string_lossy().into_owned(),
+            ]
+        );
+        assert_eq!(
+            parsed.folder,
+            Some(fs::canonicalize(&docs_dir).unwrap().to_string_lossy().into_owned())
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

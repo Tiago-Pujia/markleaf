@@ -49,6 +49,30 @@ export function reconcileDiskUpdate(
   return { kind: 'conflict' };
 }
 
+export interface RecentSelfWrite {
+  content: string;
+  writtenAt: number;
+}
+
+export const SELF_WRITE_ECHO_WINDOW_MS = 1500;
+
+export function isTransientEmptyDiskRead(
+  tab: Pick<SyncableTabState, 'content' | 'savedContent'>,
+  diskContent: string,
+): boolean {
+  return diskContent.length === 0 && (tab.content.length > 0 || tab.savedContent.length > 0);
+}
+
+export function shouldIgnoreRecentSelfWrite(
+  recent: RecentSelfWrite | undefined,
+  diskContent: string | null,
+  nowMs: number,
+): boolean {
+  if (!recent || diskContent === null) return false;
+  if (nowMs - recent.writtenAt > SELF_WRITE_ECHO_WINDOW_MS) return false;
+  return diskContent === recent.content;
+}
+
 export function captureScrollSnapshot(el: HTMLElement): ScrollSnapshot {
   return {
     scrollTop: el.scrollTop,

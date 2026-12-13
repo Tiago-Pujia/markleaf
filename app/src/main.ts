@@ -15,7 +15,10 @@ import {
 import {
   captureScrollSnapshot,
   computeRestoredScrollTop,
+  isTransientEmptyDiskRead,
   reconcileDiskUpdate,
+  type RecentSelfWrite,
+  shouldIgnoreRecentSelfWrite,
 } from './file-sync';
 import { computeStats, extractHeadings } from './markdown-utils';
 import { ReaderView } from './reader-view';
@@ -30,6 +33,7 @@ import {
   minimizeWindow,
   onDragDropFiles,
   onFsWatchEvent,
+  onSingleInstanceOpen,
   pickFolder,
   pickImageFile,
   pickMarkdownFiles,
@@ -42,6 +46,7 @@ import {
   syncWindowMaximized,
   toggleMaximizeWindow,
   writeMarkdownFile,
+  type CliStartup,
 } from './tauri-bridge';
 import {
   applyTheme,
@@ -100,6 +105,12 @@ class MarkleafApp {
   private sourceEditor: SourceEditor | null = null;
   private sourceEditorPromise: Promise<SourceEditor> | null = null;
   private diskSyncQueues = new Map<string, Promise<void>>();
+  private tabSyncEpochs = new Map<string, number>();
+  private savingTabIds = new Set<string>();
+  private savingPaths = new Set<string>();
+  private recentSelfWrites = new Map<string, RecentSelfWrite>();
+  private externalOpenQueue: Promise<void> = Promise.resolve();
+  private activateToken = 0;
   private transientStatusTimer: number | null = null;
 
   // DOM references
@@ -176,6 +187,23 @@ class MarkleafApp {
     });
   }
 
+  private getTabSyncEpoch(tabId: string): number {
+    return this.tabSyncEpochs.get(tabId) ?? 0;
+  }
+
+  private bumpTabSyncEpoch(tabId: string): number {
+    const next = this.getTabSyncEpoch(tabId) + 1;
+    this.tabSyncEpochs.set(tabId, next);
+    return next;
+  }
+
+  private clearTransientStatusTimer(): void {
+    if (this.transientStatusTimer !== null) {
+      window.clearTimeout(this.transientStatusTimer);
+      this.transientStatusTimer = null;
+    }
+  }
+
   private async ensureLiveEditor(
     initialMarkdown = '',
     basePath: string | null = this.getActiveTab()?.path ?? null,
@@ -190,11 +218,14 @@ class MarkleafApp {
         initialMarkdown,
         basePath,
         onChange: (next) => this.handleContentChange(next, 'live'),
+        onDirtyHint: (maybeDirty) => this.handleLiveDirtyHint(maybeDirty),
       });
       this.liveEditor = editor;
       return editor;
     });
-    return this.liveEditorPromise;
+    const editor = await this.liveEditorPromise;
+    editor.setBasePath(basePath);
+    return editor;
   }
 
   private async ensureSourceEditor(): Promise<SourceEditor> {
@@ -221,8 +252,21 @@ class MarkleafApp {
     void onFsWatchEvent((event) => {
       void this.handleFsWatchEvent(event);
     });
+    await onSingleInstanceOpen((payload) => {
+      this.enqueueExternalOpen(payload);
+    });
 
     const startup = await getCliStartup();
+    await this.applyCliStartup(startup, true);
+  }
+
+  private enqueueExternalOpen(startup: CliStartup): void {
+    this.externalOpenQueue = this.externalOpenQueue
+      .catch(() => {})
+      .then(() => this.applyCliStartup(startup, false));
+  }
+
+  private async applyCliStartup(startup: CliStartup, createWelcomeIfEmpty: boolean): Promise<void> {
     if (startup.folder) {
       await this.loadFolder(startup.folder);
       this.setSidebarOpen(true);
@@ -232,7 +276,7 @@ class MarkleafApp {
       for (const path of startup.files) {
         await this.openFilePath(path);
       }
-    } else {
+    } else if (createWelcomeIfEmpty) {
       this.createWelcomeTab();
     }
   }
@@ -275,18 +319,44 @@ class MarkleafApp {
     return this.tabs.find((t) => t.id === this.activeTabId);
   }
 
+  private flushTabFromActiveEditor(tab: TabDocument): void {
+    if (tab.mode === 'live' && this.liveEditor) {
+      tab.content = this.liveEditor.getMarkdownSync();
+      tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
+    } else if (tab.mode === 'source' && this.sourceEditor) {
+      tab.content = this.sourceEditor.getValue();
+      tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
+    }
+  }
+
+  private handleLiveDirtyHint(maybeDirty: boolean): void {
+    const tab = this.getActiveTab();
+    if (!tab || tab.mode !== 'live') return;
+    const nextDirty =
+      tab.externalChange === 'deleted' || maybeDirty || tab.content !== tab.savedContent;
+    if (nextDirty !== tab.dirty) {
+      tab.dirty = nextDirty;
+      this.renderTabs();
+      this.updateStatusBar(tab);
+    }
+  }
+
   private async activateTab(tabId: string): Promise<void> {
     const prev = this.getActiveTab();
     if (prev && prev.id !== tabId) {
+      this.flushTabFromActiveEditor(prev);
       prev.scrollTop = this.getScrollContainer(prev.mode).scrollTop;
     }
 
     const next = this.tabs.find((t) => t.id === tabId);
     if (!next) return;
+    const token = ++this.activateToken;
     this.activeTabId = next.id;
 
     this.renderTabs();
     await this.syncEditorsToTab(next);
+    if (token !== this.activateToken || this.activeTabId !== next.id) return;
+
     this.updateViewModeUI(next.mode);
     this.syncExternalBanner(next);
     this.updateStatusBar(next);
@@ -318,24 +388,43 @@ class MarkleafApp {
   private async setViewMode(mode: ViewMode): Promise<void> {
     const tab = this.getActiveTab();
     if (!tab || tab.mode === mode) return;
+    const token = ++this.activateToken;
 
-    if (tab.mode === 'live' && this.liveEditor) {
-      tab.content = await this.liveEditor.getMarkdown();
-    } else if (tab.mode === 'source' && this.sourceEditor) {
-      tab.content = this.sourceEditor.getValue();
+    if (tab.mode === 'live') {
+      const live = this.liveEditor ?? (this.liveEditorPromise ? await this.liveEditorPromise : null);
+      if (token !== this.activateToken || this.getActiveTab()?.id !== tab.id) return;
+      if (live) {
+        tab.content = await live.getMarkdown();
+        tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
+      }
+    } else if (tab.mode === 'source') {
+      const source = this.sourceEditor ?? (this.sourceEditorPromise ? await this.sourceEditorPromise : null);
+      if (token !== this.activateToken || this.getActiveTab()?.id !== tab.id) return;
+      if (source) {
+        tab.content = source.getValue();
+        tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
+      }
     }
 
+    if (token !== this.activateToken || this.getActiveTab()?.id !== tab.id) return;
     tab.mode = mode;
     await this.syncEditorsToTab(tab);
+    if (token !== this.activateToken || this.getActiveTab()?.id !== tab.id || tab.mode !== mode) return;
+
     this.updateViewModeUI(mode);
+    this.renderTabs();
     this.updateStatusBar(tab);
 
     if (mode === 'live') {
-      const live = await this.ensureLiveEditor(tab.content);
-      await live.focus();
+      const live = await this.ensureLiveEditor(tab.content, tab.path);
+      if (token === this.activateToken && this.getActiveTab()?.id === tab.id && tab.mode === 'live') {
+        await live.focus();
+      }
     } else if (mode === 'source') {
       const source = await this.ensureSourceEditor();
-      source.focus();
+      if (token === this.activateToken && this.getActiveTab()?.id === tab.id && tab.mode === 'source') {
+        source.focus();
+      }
     }
   }
 
@@ -481,9 +570,20 @@ class MarkleafApp {
     this.diskSyncQueues.set(tab.id, next);
   }
 
-  private async readDiskContentWithRetry(path: string): Promise<{ missing: boolean; content: string | null }> {
+  private async readDiskContentWithRetry(
+    path: string,
+    tab: Pick<TabDocument, 'content' | 'savedContent'>,
+  ): Promise<{ missing: boolean; content: string | null }> {
     try {
-      return { missing: false, content: await readMarkdownFile(path) };
+      const content = await readMarkdownFile(path);
+      if (isTransientEmptyDiskRead(tab, content)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
+        if (!(await fileExists(path))) {
+          return { missing: true, content: null };
+        }
+        return { missing: false, content: await readMarkdownFile(path) };
+      }
+      return { missing: false, content };
     } catch {
       const existsNow = await fileExists(path);
       if (!existsNow) {
@@ -506,11 +606,25 @@ class MarkleafApp {
 
   private async syncTabWithDisk(tab: TabDocument): Promise<void> {
     if (!tab.path || !this.tabs.includes(tab)) return;
-    const targetPath = tab.path;
-    const { missing, content: diskContent } = await this.readDiskContentWithRetry(targetPath);
+    if (this.savingTabIds.has(tab.id) || this.savingPaths.has(tab.path)) return;
 
-    if (!this.tabs.includes(tab) || tab.path !== targetPath) return;
+    const targetPath = tab.path;
+    const startEpoch = this.getTabSyncEpoch(tab.id);
+    const { missing, content: diskContent } = await this.readDiskContentWithRetry(targetPath, tab);
+
+    if (
+      !this.tabs.includes(tab) ||
+      tab.path !== targetPath ||
+      this.savingTabIds.has(tab.id) ||
+      this.savingPaths.has(targetPath) ||
+      this.getTabSyncEpoch(tab.id) !== startEpoch
+    ) {
+      return;
+    }
     if (!missing && diskContent === null) return;
+    if (shouldIgnoreRecentSelfWrite(this.recentSelfWrites.get(targetPath), missing ? null : diskContent, Date.now())) {
+      return;
+    }
 
     const action = reconcileDiskUpdate(tab, missing ? null : diskContent);
     if (action.kind === 'noop') return;
@@ -598,19 +712,26 @@ class MarkleafApp {
   private async reloadActiveTabFromDisk(): Promise<void> {
     const tab = this.getActiveTab();
     if (!tab?.path) return;
+    const targetPath = tab.path;
+    const epoch = this.bumpTabSyncEpoch(tab.id);
     try {
-      const content = await readMarkdownFile(tab.path);
+      const content = await readMarkdownFile(targetPath);
+      if (!this.tabs.includes(tab) || tab.path !== targetPath || this.getTabSyncEpoch(tab.id) !== epoch) {
+        return;
+      }
       tab.content = content;
       tab.savedContent = content;
       tab.dirty = false;
       tab.externalChange = null;
       this.renderTabs();
-      await this.applyExternalContentToActiveView(tab);
-      this.syncExternalBanner(tab);
-      this.updateStatusBar(tab);
-      this.showTransientStatus('Recargado desde disco');
-      if (this.settings.sidebarOpen && this.settings.sidebarTab === 'outline') {
-        this.renderSidebar();
+      if (this.getActiveTab()?.id === tab.id) {
+        await this.applyExternalContentToActiveView(tab);
+        this.syncExternalBanner(tab);
+        this.updateStatusBar(tab);
+        this.showTransientStatus('Recargado desde disco');
+        if (this.settings.sidebarOpen && this.settings.sidebarTab === 'outline') {
+          this.renderSidebar();
+        }
       }
     } catch (err) {
       window.alert(String(err));
@@ -655,41 +776,99 @@ class MarkleafApp {
 
   private async saveActiveTab(forceDialog = false): Promise<void> {
     const tab = this.getActiveTab();
-    if (!tab) return;
-
-    if (tab.mode === 'live' && this.liveEditor) {
-      tab.content = await this.liveEditor.getMarkdown();
-    } else if (tab.mode === 'source' && this.sourceEditor) {
-      tab.content = this.sourceEditor.getValue();
-    }
-
-    let targetPath = tab.path;
-    if (!targetPath || forceDialog) {
-      targetPath = await pickSavePath(tab.title);
-      if (!targetPath) return;
-    }
+    if (!tab || this.savingTabIds.has(tab.id)) return;
+    this.savingTabIds.add(tab.id);
+    this.bumpTabSyncEpoch(tab.id);
+    let lockedPath: string | null = null;
 
     try {
-      await writeMarkdownFile(targetPath, tab.content);
+      let contentToSave = tab.content;
+      if (tab.mode === 'live') {
+        const live = this.liveEditor ?? (this.liveEditorPromise ? await this.liveEditorPromise : null);
+        if (live && this.getActiveTab()?.id === tab.id && tab.mode === 'live') {
+          contentToSave = await live.getMarkdown();
+        }
+      } else if (tab.mode === 'source') {
+        const source = this.sourceEditor ?? (this.sourceEditorPromise ? await this.sourceEditorPromise : null);
+        if (source && this.getActiveTab()?.id === tab.id && tab.mode === 'source') {
+          contentToSave = source.getValue();
+        }
+      }
+      tab.content = contentToSave;
+
+      const previousPath = tab.path;
+      let targetPath = tab.path;
+      if (!targetPath || forceDialog) {
+        targetPath = await pickSavePath(tab.title);
+        if (!targetPath) {
+          if (this.tabs.includes(tab)) {
+            tab.dirty = tab.externalChange === 'deleted' || tab.content !== tab.savedContent;
+            this.renderTabs();
+            if (this.getActiveTab()?.id === tab.id) {
+              this.updateStatusBar(tab);
+            }
+          }
+          return;
+        }
+      }
+
+      if (!this.tabs.includes(tab)) return;
+      if (this.getActiveTab()?.id === tab.id) {
+        if (tab.mode === 'live' && this.liveEditor) {
+          contentToSave = await this.liveEditor.getMarkdown();
+        } else if (tab.mode === 'source' && this.sourceEditor) {
+          contentToSave = this.sourceEditor.getValue();
+        }
+        tab.content = contentToSave;
+      }
+
+      lockedPath = targetPath;
+      this.savingPaths.add(targetPath);
+      this.bumpTabSyncEpoch(tab.id);
+
+      await writeMarkdownFile(targetPath, contentToSave);
+      this.recentSelfWrites.set(targetPath, { content: contentToSave, writtenAt: Date.now() });
+      this.bumpTabSyncEpoch(tab.id);
+
+      if (!this.tabs.includes(tab)) return;
       tab.path = targetPath;
       tab.title = basename(targetPath);
-      tab.savedContent = tab.content;
+      tab.savedContent = contentToSave;
       tab.dirty = false;
       tab.externalChange = null;
       this.syncWatchedFiles();
-      this.liveEditor?.setBasePath(tab.path);
-      if (tab.mode === 'reader') {
+
+      const isActive = this.getActiveTab()?.id === tab.id;
+      if (isActive && tab.mode === 'live') {
+        this.liveEditor?.setBasePath(tab.path);
+      } else if (isActive && tab.mode === 'reader' && previousPath !== targetPath) {
+        const scroller = this.getScrollContainer('reader');
+        const prevScroll = captureScrollSnapshot(scroller);
         await this.readerView.render(tab.content, tab.path);
+        scroller.scrollTop = computeRestoredScrollTop(
+          prevScroll,
+          scroller.scrollHeight,
+          scroller.clientHeight,
+        );
       }
+
       this.renderTabs();
-      this.syncExternalBanner(tab);
-      this.updateStatusBar(tab);
+      if (isActive) {
+        this.clearTransientStatusTimer();
+        this.syncExternalBanner(tab);
+        this.updateStatusBar(tab);
+      }
       if (this.folderRoot) {
         this.folderTree = await listFolderTree(this.folderRoot);
         this.renderSidebar();
       }
     } catch (err) {
       window.alert(String(err));
+    } finally {
+      if (lockedPath) {
+        this.savingPaths.delete(lockedPath);
+      }
+      this.savingTabIds.delete(tab.id);
     }
   }
 
@@ -698,6 +877,10 @@ class MarkleafApp {
     if (idx === -1) return;
     const tab = this.tabs[idx];
 
+    if (tab.id === this.activeTabId) {
+      this.flushTabFromActiveEditor(tab);
+    }
+
     if (tab.dirty) {
       const ok = window.confirm(`"${tab.title}" tiene cambios sin guardar. ¿Cerrar de todas formas?`);
       if (!ok) return;
@@ -705,6 +888,8 @@ class MarkleafApp {
 
     this.tabs.splice(idx, 1);
     this.diskSyncQueues.delete(tabId);
+    this.tabSyncEpochs.delete(tabId);
+    this.savingTabIds.delete(tabId);
     this.syncWatchedFiles();
     if (this.tabs.length === 0) {
       this.createBlankTab();
@@ -1137,6 +1322,10 @@ class MarkleafApp {
       }
 
       const key = event.key.toLowerCase();
+      if (event.repeat && (key === 's' || key === 'n' || key === 'o' || key === 'w' || key === '1' || key === '2' || key === '3')) {
+        event.preventDefault();
+        return;
+      }
       if (key === 'n') {
         event.preventDefault();
         this.createBlankTab();

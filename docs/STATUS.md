@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-13 · Rama actual: `main` · Fase: `v0.1.4` (estabilidad de guardado en Editor en vivo + instancia única con pestañas)
+Actualizado: 2026-12-13 · Rama actual: `main` · Fase: `v0.1.5` (estabilidad de guardado en Editor en vivo + instancia única con pestañas)
 
 Solo el presente. Lo terminado vive en [CHANGELOG](CHANGELOG.md) y lo pendiente en [TASKS](TASKS.md).
 

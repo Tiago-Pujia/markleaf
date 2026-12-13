@@ -2,7 +2,7 @@
 
 Una línea por cambio relevante, ordenado por fecha.
 
-## 2026-12-13
+## 2026-12-13 · Release `v0.1.5`
 
 - **Estabilidad de guardado y sincronización en Modo Editor (`live`):** reemplazado `@milkdown/plugin-listener` en [`live-editor.ts`](../app/src/live-editor.ts) por un plugin ProseMirror determinista con epoch (`docEpoch`), `getMarkdownSync()` y actualización inmediata de estado modificado sin fugas tras `setMarkdown`; añadido flush en cambio/cierre de pestaña, guardado serializado por pestaña/ruta con épocas de sincronización (`tabSyncEpochs`), supresión breve de eco propio (`shouldIgnoreRecentSelfWrite`) y reintento ante lecturas vacías transitorias (`isTransientEmptyDiskRead`) en [`file-sync.ts`](../app/src/file-sync.ts) y [`main.ts`](../app/src/main.ts) para evitar reversiones visuales al guardar.
 - **Instancia única con apertura en nueva pestaña (`FEAT-SINGLE-INSTANCE-001`):** integrado `tauri-plugin-single-instance` en [`app/src-tauri/Cargo.toml`](../app/src-tauri/Cargo.toml) y [`lib.rs`](../app/src-tauri/src/lib.rs) con `parse_startup_args` (soporte `file://` y rutas relativas contra `cwd`), cola previa a `get_cli_startup`, enfoque de la ventana existente y evento `single-instance-open` manejado en [`tauri-bridge.ts`](../app/src/tauri-bridge.ts) y [`main.ts`](../app/src/main.ts).
